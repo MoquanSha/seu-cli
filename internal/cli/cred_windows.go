@@ -29,7 +29,8 @@ type winCredential struct {
 var (
 	credentialDLL  = syscall.NewLazyDLL("Advapi32.dll")
 	credentialRead = credentialDLL.NewProc("CredReadW")
-	credentialFree = credentialDLL.NewProc("CredFree")
+	credentialFree  = credentialDLL.NewProc("CredFree")
+	credentialWrite = credentialDLL.NewProc("CredWriteW")
 )
 
 func readWindowsCredential(target string) (string, string, error) {
@@ -89,4 +90,41 @@ func decodeCredentialPassword(blob []byte) string {
 		units[i] = binary.LittleEndian.Uint16(blob[i*2:])
 	}
 	return strings.TrimRight(string(utf16.Decode(units)), "\x00")
+}
+
+func writeWindowsCredential(target, account, password string) error {
+	targetPtr, err := syscall.UTF16PtrFromString(target)
+	if err != nil {
+		return err
+	}
+	accountPtr, err := syscall.UTF16PtrFromString(account)
+	if err != nil {
+		return err
+	}
+	units := utf16.Encode([]rune(password))
+	blob := make([]byte, len(units)*2)
+	for i, u := range units {
+		binary.LittleEndian.PutUint16(blob[i*2:], u)
+	}
+	var blobPtr *byte
+	if len(blob) > 0 {
+		blobPtr = &blob[0]
+	}
+	const (
+		credTypeGeneric         = 1
+		credPersistLocalMachine = 2
+	)
+	entry := winCredential{
+		kind:     credTypeGeneric,
+		target:   targetPtr,
+		blobSize: uint32(len(blob)),
+		blob:     blobPtr,
+		persist:  credPersistLocalMachine,
+		account:  accountPtr,
+	}
+	ok, _, callErr := credentialWrite.Call(uintptr(unsafe.Pointer(&entry)), 0)
+	if ok == 0 {
+		return callErr
+	}
+	return nil
 }

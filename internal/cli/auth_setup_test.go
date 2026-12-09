@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -21,5 +22,18 @@ func TestAuthSetupSchemaAndGuide(t *testing.T) {
 	code, out, _ := invoke("auth", "setup", "--check", "--service", "seu-cli-nonexistent-test-entry-9999")
 	if code != 1 || !strings.Contains(out, "credential_missing") {
 		t.Fatalf("expected credential_missing, got code=%d out=%q", code, out)
+	}
+}
+
+func TestAuthSetupNeverPassesPasswordInArgv(t *testing.T) {
+	raw, err := os.ReadFile("auth_setup.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	for _, forbidden := range []string{"/pass:", `"-w", password`} {
+		if strings.Contains(src, forbidden) {
+			t.Fatalf("auth_setup.go must never pass password in argv (%s)", forbidden)
+		}
 	}
 }

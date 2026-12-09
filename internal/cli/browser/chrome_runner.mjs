@@ -207,6 +207,7 @@ const task = {
 };
 
 globalThis.input = { ...(payload.input || {}), auto_finish: true };
+globalThis.privateCredential = payload.privateCredential || {};
 globalThis.taskSpace = async () => {
   console.log('SEU_CLI_PROGRESS ' + JSON.stringify({ space: task.spaceId, new_space: false }));
   return task;
@@ -218,8 +219,8 @@ globalThis.claimTaskSpace = async () => task;
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 try {
-  const fn = new AsyncFunction('input', payload.script);
-  await fn(globalThis.input);
+  const fn = new AsyncFunction('input', 'privateCredential', payload.script);
+  await fn(globalThis.input, globalThis.privateCredential);
   if (globalThis.__seuAutoFinishPromise) {
     await globalThis.__seuAutoFinishPromise.catch(() => {});
   }

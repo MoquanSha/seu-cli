@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -22,6 +21,7 @@ const defaultCampusCalendarOrigin = "https://jwc.seu.edu.cn"
 var campusCalendarBaseURL = defaultCampusCalendarOrigin
 
 var calendarYearFindRe = regexp.MustCompile(`(\d{4})-(\d{4})`)
+var calendarYearTitleRe = regexp.MustCompile(`^东南大学(\d{4})-(\d{4})学年校历$`)
 
 func fetchCampusCalendarHTTP(ctx context.Context, wantedYear string) result {
 	base, err := url.Parse(strings.TrimSuffix(campusCalendarBaseURL, "/"))
@@ -48,25 +48,60 @@ func fetchCampusCalendarHTTP(ctx context.Context, wantedYear string) result {
 	if !strings.HasPrefix(finalIndex.Path, "/xl/") {
 		return result{body: object{"state": "path_unverified", "source": finalIndex.String()}, code: 1}
 	}
+
 	entries := parseCalendarIndexLinks(indexHTML, finalIndex, base)
-	if len(entries) == 0 {
-		return result{body: object{"state": "index_unverified", "source": finalIndex.String()}, code: 1}
-	}
-	var chosen *calendarIndexLink
-	if wantedYear != "" {
-		for i := range entries {
-			if entries[i].Year == wantedYear {
-				chosen = &entries[i]
-				break
+
+	// Match campus_info.js: when no specific year is requested, /xl/list.htm itself is
+	// already the current academic year page on jwc.seu.edu.cn (1 HTTP GET instead of 2).
+	if wantedYear == "" {
+		title, attachments := parseCalendarDetailPage(indexHTML, finalIndex, base)
+		if m := calendarYearFindRe.FindStringSubmatch(title); m != nil && validAcademicYear(m[0]) == nil && len(attachments) > 0 {
+			return result{body: object{
+				"state":       "ok",
+				"mode":        "http",
+				"year":        m[0],
+				"title":       title,
+				"source":      finalIndex.String(),
+				"attachments": attachments,
+			}}
+		}
+		if len(entries) == 0 {
+			if m := calendarYearFindRe.FindStringSubmatch(title); m != nil && validAcademicYear(m[0]) == nil {
+				return result{body: object{"state": "attachments_missing", "title": title, "year": m[0], "source": finalIndex.String()}, code: 1}
 			}
+			return result{body: object{"state": "index_unverified", "source": finalIndex.String()}, code: 1}
 		}
-		if chosen == nil {
-			return result{body: object{"state": "year_not_found", "year": wantedYear, "source": finalIndex.String()}, code: 1}
-		}
-	} else {
-		chosen = &entries[0]
+		return fetchCalendarDetailResult(ctx, client, entries[0], base)
 	}
 
+	for i := range entries {
+		if entries[i].Year == wantedYear {
+			return fetchCalendarDetailResult(ctx, client, entries[i], base)
+		}
+	}
+	// If the index page itself already renders the requested year, serve it directly.
+	title, attachments := parseCalendarDetailPage(indexHTML, finalIndex, base)
+	if m := calendarYearFindRe.FindStringSubmatch(title); m != nil && m[0] == wantedYear {
+		if len(attachments) == 0 {
+			return result{body: object{"state": "attachments_missing", "title": title, "year": wantedYear, "source": finalIndex.String()}, code: 1}
+		}
+		return result{body: object{
+			"state":       "ok",
+			"mode":        "http",
+			"year":        wantedYear,
+			"title":       title,
+			"source":      finalIndex.String(),
+			"attachments": attachments,
+		}}
+	}
+	avail := make([]string, 0, len(entries))
+	for _, e := range entries {
+		avail = append(avail, e.Year)
+	}
+	return result{body: object{"state": "year_not_found", "year": wantedYear, "available": avail, "source": finalIndex.String()}, code: 1}
+}
+
+func fetchCalendarDetailResult(ctx context.Context, client *http.Client, chosen calendarIndexLink, base *url.URL) result {
 	pageHTML, finalPage, state := fetchCalendarHTML(ctx, client, chosen.URL, base)
 	if state != "" {
 		return result{body: object{"state": state, "source": chosen.URL}, code: 1}
@@ -152,13 +187,19 @@ func parseCalendarIndexLinks(body []byte, pageURL, base *url.URL) []calendarInde
 				title = collapseSpace(htmlNodeText(n))
 			}
 			if href != "" && title != "" {
-				if m := calendarYearFindRe.FindStringSubmatch(title); m != nil && validAcademicYear(m[0]) == nil {
-					if resolved, err := pageURL.Parse(href); err == nil && sameOrigin(resolved, base) &&
-						(strings.Contains(resolved.Path, "/xl/") || strings.HasSuffix(resolved.Path, "page.htm")) {
+				var year string
+				if m := calendarYearTitleRe.FindStringSubmatch(title); m != nil {
+					year = m[1] + "-" + m[2]
+				} else if m := calendarYearFindRe.FindStringSubmatch(title); m != nil && strings.Contains(title, "校历") {
+					year = m[0]
+				}
+				if year != "" && validAcademicYear(year) == nil {
+					if resolved, err := pageURL.Parse(href); err == nil && sameOrigin(resolved, base) {
+						resolved.Fragment = ""
 						u := resolved.String()
 						if !seen[u] {
 							seen[u] = true
-							out = append(out, calendarIndexLink{Year: m[0], Title: title, URL: u})
+							out = append(out, calendarIndexLink{Year: year, Title: title, URL: u})
 						}
 					}
 				}
@@ -180,49 +221,42 @@ func parseCalendarDetailPage(body []byte, pageURL, base *url.URL) (string, []obj
 	var title string
 	var attachments []object
 	seen := map[string]bool{}
-	validExts := map[string]string{
-		".pdf": "pdf", ".png": "image", ".jpg": "image", ".jpeg": "image",
-		".doc": "doc", ".docx": "doc", ".xls": "sheet", ".xlsx": "sheet",
+	validExts := map[string]bool{
+		".pdf": true, ".png": true, ".jpg": true, ".jpeg": true,
+		".doc": true, ".docx": true, ".xls": true, ".xlsx": true,
 	}
+	calendarKinds := []string{"校历", "节假日", "上课时间"}
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			switch n.Data {
-			case "h1", "h2", "title":
-				if t := collapseSpace(htmlNodeText(n)); t != "" && (title == "" || (n.Data == "h1" && calendarYearFindRe.MatchString(t))) {
-					title = t
+			case "title", "h1", "h2":
+				if t := collapseSpace(htmlNodeText(n)); t != "" {
+					if title == "" || (calendarYearFindRe.MatchString(t) && !calendarYearFindRe.MatchString(title)) {
+						title = t
+					}
 				}
 			case "a":
 				href := strings.TrimSpace(htmlAttr(n, "href"))
 				if href != "" {
-					if resolved, err := pageURL.Parse(href); err == nil && allowedCalendarAttachmentHost(resolved, base) {
+					if resolved, err := pageURL.Parse(href); err == nil && allowedCalendarAttachmentHost(resolved, base) && strings.Contains(strings.ToLower(resolved.Path), "/_upload/") {
 						ext := strings.ToLower(path.Ext(resolved.Path))
-						if kind, ok := validExts[ext]; ok {
+						if validExts[ext] {
+							resolved.Fragment = ""
 							u := resolved.String()
-							if !seen[u] {
-								seen[u] = true
-								name := collapseSpace(htmlNodeText(n))
-								if name == "" {
-									name = path.Base(resolved.Path)
-								}
-								attachments = append(attachments, object{"name": name, "url": u, "kind": kind})
+							name := strings.TrimSpace(htmlAttr(n, "title"))
+							if name == "" {
+								name = collapseSpace(htmlNodeText(n))
 							}
-						}
-					}
-				}
-			case "img":
-				src := strings.TrimSpace(htmlAttr(n, "src"))
-				if src != "" && strings.Contains(strings.ToLower(src), "/_upload/") {
-					if resolved, err := pageURL.Parse(src); err == nil && allowedCalendarAttachmentHost(resolved, base) {
-						ext := strings.ToLower(path.Ext(resolved.Path))
-						if kind, ok := validExts[ext]; ok {
-							u := resolved.String()
-							if !seen[u] {
-								seen[u] = true
-								name := strings.TrimSpace(htmlAttr(n, "alt"))
-								if name == "" {
-									name = path.Base(resolved.Path)
+							kind := ""
+							for _, kw := range calendarKinds {
+								if strings.Contains(name, kw) {
+									kind = kw
+									break
 								}
+							}
+							if kind != "" && !seen[u] {
+								seen[u] = true
 								attachments = append(attachments, object{"name": name, "url": u, "kind": kind})
 							}
 						}
@@ -265,5 +299,3 @@ func htmlNodeText(n *html.Node) string {
 func collapseSpace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
-
-var _ = fmt.Sprintf

@@ -100,12 +100,12 @@ func addLogin(root *cobra.Command, commands *registry) {
 			if runtime.GOOS == "windows" && input["service"] != "" && callBrowserHook == nil && strings.TrimSpace(os.Getenv("SEU_CLI_BROWSER")) == "" {
 				account, password, credentialErr := readWindowsCredential(input["service"].(string))
 				if credentialErr != nil {
-					private.state = "credential_unreadable"
+					private.State = "credential_unreadable"
 					if errors.Is(credentialErr, errorNotFound) {
-						private.state = "credential_missing"
+						private.State = "credential_missing"
 					}
 				} else {
-					private.account, private.password = account, password
+					private.Account, private.Password = account, password
 				}
 				cmd.SetContext(context.WithValue(cmd.Context(), privateCredentialContextKey{}, private))
 			}

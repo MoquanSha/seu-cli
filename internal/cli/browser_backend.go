@@ -141,7 +141,8 @@ func callChromeBrowser(ctx context.Context, script string, input object, timeout
 	if err = os.MkdirAll(profile, 0700); err != nil {
 		return nil, err
 	}
-	payload, err := json.Marshal(map[string]any{"script": script, "input": input, "chrome": chrome, "profile": profile})
+	credential, _ := ctx.Value(privateCredentialContextKey{}).(privateCredential)
+	payload, err := json.Marshal(map[string]any{"script": script, "input": input, "privateCredential": credential, "chrome": chrome, "profile": profile})
 	if err != nil {
 		return nil, err
 	}

@@ -16,3 +16,7 @@ func credentialFailureState(err error) string {
 	}
 	return "credential_unreadable"
 }
+
+func writeWindowsCredential(string, string, string) error {
+	return errors.New("Windows credentials are unavailable")
+}

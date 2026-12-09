@@ -234,3 +234,14 @@ func TestMCPBriefingTodayOffline(t *testing.T) {
 		t.Fatalf("unexpected today briefing output: %s", txt)
 	}
 }
+
+func TestMCPStripsUTF8BOM(t *testing.T) {
+	var output strings.Builder
+	bomInput := string([]byte{0xEF, 0xBB, 0xBF}) + `{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n"
+	if err := serveMCP(context.Background(), strings.NewReader(bomInput), &output, testMCPRegistry()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `"id":1`) || strings.Contains(output.String(), "-32700") {
+		t.Fatalf("BOM line failed to parse: %q", output.String())
+	}
+}

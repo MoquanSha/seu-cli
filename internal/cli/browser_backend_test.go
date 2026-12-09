@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,5 +123,20 @@ func TestChromeRunnerIsNodeHostedAndBlocksAssets(t *testing.T) {
 		if !strings.Contains(chromeRunner, want) {
 			t.Errorf("chrome_runner.mjs missing host-CDP capability %q", want)
 		}
+	}
+}
+
+func TestPrivateCredentialMarshalsAndForwards(t *testing.T) {
+	c := privateCredential{Account: "synthetic-user", Password: "synthetic-password-123"}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(raw)
+	if !strings.Contains(s, `"account":"synthetic-user"`) || !strings.Contains(s, `"password":"synthetic-password-123"`) {
+		t.Fatalf("privateCredential failed to marshal exported fields: %s", s)
+	}
+	if !strings.Contains(chromeRunner, "privateCredential") {
+		t.Fatal("chrome_runner.mjs missing privateCredential forwarding")
 	}
 }

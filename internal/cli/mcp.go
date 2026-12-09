@@ -217,7 +217,8 @@ func serveMCPWithMode(ctx context.Context, input io.Reader, output io.Writer, co
 			return err
 		}
 		var request rpcRequest
-		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
+		rawLine := bytes.TrimPrefix(scanner.Bytes(), []byte{0xEF, 0xBB, 0xBF})
+		if err := json.Unmarshal(rawLine, &request); err != nil {
 			if err := writeRPC(writer, json.RawMessage("null"), nil, []any{-32700, "Parse error"}); err != nil {
 				return err
 			}

@@ -177,9 +177,9 @@ var callBrowserHook func(context.Context, string, object, time.Duration) (browse
 type privateCredentialContextKey struct{}
 
 type privateCredential struct {
-	account  string
-	password string
-	state    string
+	Account  string `json:"account,omitempty"`
+	Password string `json:"password,omitempty"`
+	State    string `json:"state,omitempty"`
 }
 
 func callBrowser(ctx context.Context, script string, input object, timeout time.Duration) (browserReply, error) {

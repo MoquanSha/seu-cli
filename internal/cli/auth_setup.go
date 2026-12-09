@@ -123,17 +123,23 @@ func checkLocalCredential(service string) result {
 	}
 }
 
+func quoteSecurityArg(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
 func storeLocalCredential(service, account, password string) error {
 	switch runtime.GOOS {
 	case "darwin":
-		cmd := exec.Command("security", "add-generic-password", "-U", "-s", service, "-a", account, "-w", password)
+		// Pass credentials via security -i stdin so password never appears in process argv.
+		cmd := exec.Command("security", "-i")
+		cmd.Stdin = strings.NewReader(fmt.Sprintf("add-generic-password -U -s %s -a %s -w %s\n", quoteSecurityArg(service), quoteSecurityArg(account), quoteSecurityArg(password)))
 		if err := cmd.Run(); err != nil {
 			return errors.New("写入 macOS 钥匙串失败")
 		}
 		return nil
 	case "windows":
-		cmd := exec.Command("cmdkey", "/generic:"+service, "/user:"+account, "/pass:"+password)
-		if err := cmd.Run(); err != nil {
+		// Native Win32 Advapi32.dll!CredWriteW: zero subprocesses, zero argv exposure.
+		if err := writeWindowsCredential(service, account, password); err != nil {
 			return errors.New("写入 Windows 凭据管理器失败")
 		}
 		return nil
