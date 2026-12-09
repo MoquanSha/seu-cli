@@ -145,29 +145,61 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		Args: cobra.NoArgs, RunE: requireCommand,
 	}
 	root.AddCommand(group)
+	addUndergradServices(group, commands)
 	addCertificateTypes(group, commands)
 	addGraduationGuides(group, commands)
 	addAcademicLectures(group, commands)
 
 	exams := &cobra.Command{
 		Use:   "exams",
-		Short: "只读查询研究生当前学期的考试安排",
+		Short: "只读查询当前学期的考试安排（支持本科与研究生）",
 		Args:  cobra.NoArgs,
 	}
 	var examsSession sessionFlags
-	examsSession.bind(exams, "研究生考试安排")
+	examsSession.bind(exams, "考试安排")
+	examsLevel := bindAcademicLevel(exams)
 	commands.add(group, exams, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
+		lvl := *examsLevel
 		input := examsSession.input(cmd)
-		input["kind"] = "exams"
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readAcademicScript, input, 90*time.Second)
+		input["kind"], input["level"] = "exams", lvl
+		script := campusBrowser + readAcademicScript
+		if lvl != "grad" {
+			script = campusBrowser + readUndergradAcademicScript
+		}
+		reply, err := callBrowser(cmd.Context(), script, input, 90*time.Second)
 		if err != nil {
 			return result{}, err
+		}
+		if lvl == "auto" && reply.state() == "level_mismatch" {
+			gradInput := examsSession.input(cmd)
+			gradInput["kind"] = "exams"
+			if raw, ok := reply["space"]; ok {
+				gradInput["space"] = raw
+			}
+			reply, err = callBrowser(cmd.Context(), campusBrowser+readAcademicScript, gradInput, 90*time.Second)
+			if err != nil {
+				return result{}, err
+			}
+			lvl = "grad"
+		}
+		if lvl != "grad" && !undergradReplySafe(reply) {
+			return result{body: object{"state": "exams_unverified"}, code: 1}, nil
 		}
 		var newSpace bool
 		_ = json.Unmarshal(reply["new_space"], &newSpace)
 		delete(reply, "new_space")
 		if reply.state() != "ok" {
 			return reply.result("ok"), nil
+		}
+		if isUndergradReply(reply, lvl) {
+			report, err := decodeUndergradExams(reply)
+			if err != nil {
+				return result{body: object{"state": "exams_unverified"}, code: 1}, nil
+			}
+			if newSpace {
+				finishLookup(cmd.Context(), reply)
+			}
+			return result{body: report}, nil
 		}
 		decoded, err := decodeAcademicExams(reply)
 		if err != nil {
@@ -189,23 +221,70 @@ func addAcademic(root *cobra.Command, commands *registry) {
 
 	timetable := &cobra.Command{
 		Use:   "timetable",
-		Short: "只读查询研究生当前课表中的课程及上课时间地点",
+		Short: "只读查询当前课表中的课程及上课时间地点（支持本科与研究生）",
 		Args:  cobra.NoArgs,
 	}
 	var timetableSession sessionFlags
-	timetableSession.bind(timetable, "研究生课表")
+	timetableSession.bind(timetable, "课表")
+	timetableLevel := bindAcademicLevel(timetable)
+	var term string
+	var week int
+	timetable.Flags().StringVar(&term, "term", "", "学期，例如 2026-2027-1")
+	timetable.Flags().IntVar(&week, "week", 0, "周次，0 表示当前周")
+	previousPreRun := timetable.PreRunE
+	timetable.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if previousPreRun != nil {
+			if err := previousPreRun(cmd, args); err != nil {
+				return err
+			}
+		}
+		if week < 0 {
+			return errors.New("--week 必须是非负整数")
+		}
+		return validateTermFlag(term)
+	}
 	commands.add(group, timetable, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
+		lvl := *timetableLevel
 		input := timetableSession.input(cmd)
-		input["kind"] = "timetable"
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readAcademicScript, input, 90*time.Second)
+		input["kind"], input["level"], input["term"], input["week"] = "timetable", lvl, term, week
+		script := campusBrowser + readAcademicScript
+		if lvl != "grad" {
+			script = campusBrowser + readUndergradAcademicScript
+		}
+		reply, err := callBrowser(cmd.Context(), script, input, 90*time.Second)
 		if err != nil {
 			return result{}, err
+		}
+		if lvl == "auto" && reply.state() == "level_mismatch" {
+			gradInput := timetableSession.input(cmd)
+			gradInput["kind"] = "timetable"
+			if raw, ok := reply["space"]; ok {
+				gradInput["space"] = raw
+			}
+			reply, err = callBrowser(cmd.Context(), campusBrowser+readAcademicScript, gradInput, 90*time.Second)
+			if err != nil {
+				return result{}, err
+			}
+			lvl = "grad"
+		}
+		if lvl != "grad" && !undergradReplySafe(reply) {
+			return result{body: object{"state": "timetable_unverified"}, code: 1}, nil
 		}
 		var newSpace bool
 		_ = json.Unmarshal(reply["new_space"], &newSpace)
 		delete(reply, "new_space")
 		if reply.state() != "ok" {
 			return reply.result("ok"), nil
+		}
+		if isUndergradReply(reply, lvl) {
+			report, err := decodeUndergradTimetable(reply)
+			if err != nil {
+				return result{body: object{"state": "timetable_unverified"}, code: 1}, nil
+			}
+			if newSpace {
+				finishLookup(cmd.Context(), reply)
+			}
+			return result{body: report}, nil
 		}
 		decoded, err := decodeAcademicTimetable(reply)
 		if err != nil {

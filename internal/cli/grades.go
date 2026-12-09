@@ -105,11 +105,43 @@ func addGrades(root *cobra.Command, commands *registry) {
 	}
 	var session sessionFlags
 	session.bind(cmd, "研究生成绩")
+	level := bindAcademicLevel(cmd)
+	var term string
+	cmd.Flags().StringVar(&term, "term", "", "按学期筛选本科成绩，例如 2026-2027-1")
+	previousPreRun := cmd.PreRunE
+	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if previousPreRun != nil {
+			if err := previousPreRun(cmd, args); err != nil {
+				return err
+			}
+		}
+		return validateTermFlag(term)
+	}
 	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
+		lvl := *level
 		input := session.input(cmd)
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readGradesScript, input, 90*time.Second)
+		input["level"], input["term"], input["kind"] = lvl, term, "grades"
+		script := campusBrowser + readGradesScript
+		if lvl != "grad" {
+			script = campusBrowser + readUndergradAcademicScript
+		}
+		reply, err := callBrowser(cmd.Context(), script, input, 90*time.Second)
 		if err != nil {
 			return result{}, err
+		}
+		if lvl == "auto" && reply.state() == "level_mismatch" {
+			gradInput := session.input(cmd)
+			if raw, ok := reply["space"]; ok {
+				gradInput["space"] = raw
+			}
+			reply, err = callBrowser(cmd.Context(), campusBrowser+readGradesScript, gradInput, 90*time.Second)
+			if err != nil {
+				return result{}, err
+			}
+			lvl = "grad"
+		}
+		if lvl != "grad" && !undergradReplySafe(reply) {
+			return result{body: object{"state": "grades_unverified"}, code: 1}, nil
 		}
 		var newSpace bool
 		_ = json.Unmarshal(reply["new_space"], &newSpace)
@@ -117,6 +149,16 @@ func addGrades(root *cobra.Command, commands *registry) {
 		if reply.state() != "ok" {
 			// 登录、标签页、表结构等状态原样回传；待登录的空间必须留给用户。
 			return reply.result("ok"), nil
+		}
+		if isUndergradReply(reply, lvl) {
+			report, err := decodeUndergradGrades(reply)
+			if err != nil {
+				return result{body: object{"state": "grades_unverified"}, code: 1}, nil
+			}
+			if newSpace {
+				finishLookup(cmd.Context(), reply)
+			}
+			return result{body: report}, nil
 		}
 		decoded, err := decodeGrades(reply)
 		if err != nil {
