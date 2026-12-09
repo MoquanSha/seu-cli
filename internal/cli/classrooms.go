@@ -67,7 +67,7 @@ func classroomsDate(raw string) (string, error) {
 }
 
 func classroomsToday() (string, error) {
-	location, err := time.LoadLocation(campusTimezone)
+	location, err := shanghaiLocation()
 	if err != nil {
 		return "", err
 	}

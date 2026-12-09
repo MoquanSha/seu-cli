@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 )
@@ -27,12 +28,23 @@ type campusPOI struct {
 	Note     string   `json:"note"`
 }
 
+var campusPOIsOnce sync.Once
+var campusPOIsCache []campusPOI
+var campusPOIsErr error
+
 func loadCampusPOIs() ([]campusPOI, error) {
 	var data struct {
 		POI []campusPOI `json:"poi"`
 	}
-	err := json.Unmarshal(campusMapData, &data)
-	return data.POI, err
+	campusPOIsOnce.Do(func() {
+		campusPOIsErr = json.Unmarshal(campusMapData, &data)
+		campusPOIsCache = data.POI
+	})
+	pois := append([]campusPOI(nil), campusPOIsCache...)
+	for i := range pois {
+		pois[i].Aliases = append([]string(nil), pois[i].Aliases...)
+	}
+	return pois, campusPOIsErr
 }
 
 func mapKey(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }

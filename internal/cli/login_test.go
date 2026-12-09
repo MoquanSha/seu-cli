@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -232,7 +230,7 @@ func TestLoginStatesAreExplicit(t *testing.T) {
 	}
 
 	t.Run("driver without a result", func(t *testing.T) {
-		stubLoginBrowser(t, "")
+		installBrowserHook(t, stubSpec{})
 		if reply := readResult(t, 1, "login"); reply["state"] != "browser_error" {
 			t.Fatal(reply)
 		}
@@ -241,7 +239,8 @@ func TestLoginStatesAreExplicit(t *testing.T) {
 
 func assertStatePassThrough(t *testing.T, command []string, state string) {
 	t.Helper()
-	calls := stubLoginBrowser(t, `SEU_CLI_RESULT {"state":"`+state+`","space":8}`)
+	calls := filepath.Join(t.TempDir(), "browser-input")
+	installBrowserHook(t, stubSpec{RecordFile: calls, Append: true, Default: stubRule{Reply: `{"state":"` + state + `","space":8}`}})
 	want := 1
 	if state == "ok" {
 		want = 0
@@ -545,10 +544,6 @@ func (env scriptEnv) keychainCalls(t *testing.T) []string {
 
 func runLoginScript(t *testing.T, env scriptEnv, input, scenario object) scriptRun {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
 	encodedInput, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -559,34 +554,24 @@ func runLoginScript(t *testing.T, env scriptEnv, input, scenario object) scriptR
 	}
 	source := strings.Replace(loginFixturePrelude, "INPUT_JSON", string(encodedInput), 1) +
 		campusBrowser + loginBrowser + loginFixtureEpilogue
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(source)
-	// PATH 只有测试目录：security 只能解析到假的，真实钥匙串读不到。
-	cmd.Env = []string{
-		"PATH=" + env.dir,
-		"SEU_CLI_TEST_SCENARIO=" + string(encodedScenario),
-		"SEU_CLI_TEST_SECURITY_MARKER=" + env.marker,
-		"SEU_CLI_TEST_ACCOUNT=" + env.env["account"],
-		"SEU_CLI_TEST_PASSWORD=" + env.env["password"],
-		"SEU_CLI_TEST_PASSWORD_FAIL=" + env.env["password_fail"],
-		"SEU_CLI_TEST_ENTRY_FAIL=" + env.env["entry_fail"],
+	envVars := map[string]string{
+		"PATH":                         env.dir,
+		"SEU_CLI_TEST_SCENARIO":        string(encodedScenario),
+		"SEU_CLI_TEST_SECURITY_MARKER": env.marker,
+		"SEU_CLI_TEST_ACCOUNT":         env.env["account"],
+		"SEU_CLI_TEST_PASSWORD":        env.env["password"],
+		"SEU_CLI_TEST_PASSWORD_FAIL":   env.env["password_fail"],
+		"SEU_CLI_TEST_ENTRY_FAIL":      env.env["entry_fail"],
 	}
-	if runtime.GOOS == "windows" {
-		for _, key := range []string{"SystemRoot", "SYSTEMROOT", "PATHEXT"} {
-			if val := os.Getenv(key); val != "" {
-				cmd.Env = append(cmd.Env, key+"="+val)
-			}
+	for _, key := range []string{"SystemRoot", "PATHEXT"} {
+		if val := os.Getenv(key); val != "" {
+			envVars[key] = val
 		}
 	}
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	cmd.Stderr = &output
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output.String())
-	}
+	output := runNodeScript(t, source, envVars)
 	run := scriptRun{}
 	production := []string{}
-	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		switch {
 		case strings.HasPrefix(line, "SEU_CLI_RESULT "):
 			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "SEU_CLI_RESULT ")), &run.reply); err != nil {
@@ -613,7 +598,7 @@ func runLoginScript(t *testing.T, env scriptEnv, input, scenario object) scriptR
 		}
 	}
 	if run.reply == nil {
-		t.Fatalf("the script never emitted a result:\n%s", output.String())
+		t.Fatalf("the script never emitted a result:\n%s", string(output))
 	}
 	run.production = strings.Join(production, "\n")
 	return run

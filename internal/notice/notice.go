@@ -18,10 +18,17 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 //go:embed sources/*.json
 var embeddedSources embed.FS
+
+var (
+	defaultSourcesOnce sync.Once
+	defaultSources     []Source
+	defaultSourcesErr  error
+)
 
 // Categories 是通知分类词表。新增分类必须同时改这里，避免各批次各写各的。
 var Categories = []string{
@@ -126,6 +133,16 @@ func itemID(source, url string) string {
 // LoadSources 读取通知源。dir 为空时使用包内嵌的 sources/*.json，
 // 否则只读取该目录下的 *.json，便于本机扩展而不必重新编译。
 func LoadSources(dir string) ([]Source, error) {
+	if dir == "" {
+		defaultSourcesOnce.Do(func() {
+			defaultSources, defaultSourcesErr = loadSources("")
+		})
+		return cloneSources(defaultSources), defaultSourcesErr
+	}
+	return loadSources(dir)
+}
+
+func loadSources(dir string) ([]Source, error) {
 	var files [][]byte
 	var names []string
 	if dir == "" {
@@ -191,6 +208,22 @@ func LoadSources(dir string) ([]Source, error) {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return sources, nil
+}
+
+func cloneSources(sources []Source) []Source {
+	cloned := make([]Source, len(sources))
+	copy(cloned, sources)
+	for index := range cloned {
+		cloned[index].AllowHosts = slices.Clone(sources[index].AllowHosts)
+		cloned[index].Tags = slices.Clone(sources[index].Tags)
+		if sources[index].Form != nil {
+			cloned[index].Form = make(map[string]string, len(sources[index].Form))
+			for key, value := range sources[index].Form {
+				cloned[index].Form[key] = value
+			}
+		}
+	}
+	return cloned
 }
 
 var idPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)

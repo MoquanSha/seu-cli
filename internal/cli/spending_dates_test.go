@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -86,10 +85,6 @@ func TestSpendingPeriods(t *testing.T) {
 }
 
 func TestSpendingPaginationDateRange(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
 	const fixture = `
 const input = {
   start: "2024-02-29", end: "2024-03-01", today: "2024-03-04", yesterday: "2024-03-03",
@@ -112,12 +107,7 @@ const page = {
 };
 async function lookupTask() { return null; }
 `
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(fixture + readSpending + "\nconsole.log(JSON.stringify(await readBilling(page)));\n")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, fixture+readSpending+"\nconsole.log(JSON.stringify(await readBilling(page)));\n", nil)
 	var reply struct {
 		State   string
 		Records []transaction
@@ -146,7 +136,7 @@ func stubSpendingBrowser(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
 	input := filepath.Join(bin, "input")
-	installStub(t, bin, "ego-browser", stubSpec{
+	installBrowserHook(t, stubSpec{
 		Kind:       "browser",
 		RecordFile: input,
 		Default:    stubRule{Reply: `{"state":"ok","records":[]}`},
@@ -157,16 +147,7 @@ func stubSpendingBrowser(t *testing.T) string {
 
 func spendingScript(t *testing.T, fixture string) browserReply {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(fixture + readSpending + "\nconsole.log(JSON.stringify(await readBilling(page)));\n")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, fixture+readSpending+"\nconsole.log(JSON.stringify(await readBilling(page)));\n", nil)
 	var reply browserReply
 	if err := json.Unmarshal(output, &reply); err != nil {
 		t.Fatalf("decode %q: %v", output, err)
@@ -311,10 +292,10 @@ async function lookupTask() { return null; }
 
 func TestSpendingOnlyFinishesNewSpaces(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		newSpace   string
-		wantCalls  int
-		wantSpace  bool
+		name      string
+		newSpace  string
+		wantCalls int
+		wantSpace bool
 	}{
 		{"closes newly created space", "true", 2, false},
 		{"keeps reused space", "false", 1, true},
@@ -322,7 +303,7 @@ func TestSpendingOnlyFinishesNewSpaces(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := t.TempDir()
 			calls := filepath.Join(bin, "calls")
-			installStub(t, bin, "ego-browser", stubSpec{
+			installBrowserHook(t, stubSpec{
 				Kind:       "browser",
 				RecordFile: calls,
 				Append:     true,

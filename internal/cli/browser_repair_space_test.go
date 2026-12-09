@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -90,17 +89,8 @@ type repairSpaceReply struct {
 // repairSpaceScript 把合成台、campus.js、repair.js 和探针拼起来交给 node 真实执行。
 func repairSpaceScript(t *testing.T, space string, resume string, spaces string) repairSpaceReply {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
 	replacer := strings.NewReplacer("@@SPACE@@", space, "@@RESUME@@", resume, "@@SPACES@@", spaces)
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(replacer.Replace(repairSpaceFixture) + campusBrowser + openRepair + repairSpaceProbe)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, replacer.Replace(repairSpaceFixture)+campusBrowser+openRepair+repairSpaceProbe, nil)
 	var last struct {
 		Emitted   []object          `json:"emitted"`
 		Progress  []object          `json:"progressed"`

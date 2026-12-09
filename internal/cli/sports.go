@@ -81,7 +81,7 @@ func sportsDate(raw string) (string, error) {
 }
 
 func sportsToday() (string, error) {
-	location, err := time.LoadLocation(campusTimezone)
+	location, err := shanghaiLocation()
 	if err != nil {
 		return "", err
 	}

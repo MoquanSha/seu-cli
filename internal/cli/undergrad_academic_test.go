@@ -53,7 +53,7 @@ func TestUndergradDecodeTimetableGradesExams(t *testing.T) {
 
 func TestUndergradAutoFallbackToGrad(t *testing.T) {
 	bin := t.TempDir()
-	installStub(t, bin, "ego-browser", stubSpec{
+	installBrowserHook(t, stubSpec{
 		Kind: "browser",
 		Rules: []stubRule{
 			{ContainsLine: "\"level\"", Reply: `{"state":"level_mismatch","detected":"grad"}`},

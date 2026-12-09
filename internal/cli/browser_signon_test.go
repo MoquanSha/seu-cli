@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -83,16 +82,7 @@ func signOnScript(t *testing.T, scenario string) object {
 // signOn 是要写进 input.signon 的覆盖项（JSON 文本），缺省不覆盖。
 func signOnScriptWith(t *testing.T, signOn string, scenario string) object {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(strings.Replace(signOnFixture, "SIGNON_OVERRIDE", signOn, 1) + campusBrowser + "\n" + scenario)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, strings.Replace(signOnFixture, "SIGNON_OVERRIDE", signOn, 1)+campusBrowser+"\n"+scenario, nil)
 	var reply object
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &reply); err != nil {

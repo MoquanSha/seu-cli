@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -274,16 +273,7 @@ const collectOptions = () => ({
 
 func evaluationScript(t *testing.T, scenario string) object {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(evaluationFixture + readEvaluation + "\n" + scenario)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, evaluationFixture+readEvaluation+"\n"+scenario, nil)
 	var reply object
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &reply); err != nil {
@@ -786,7 +776,7 @@ func stubEvaluationBrowser(t *testing.T, reply string) string {
 	t.Helper()
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "browser-input")
-	installStub(t, bin, "ego-browser", stubSpec{
+	installBrowserHook(t, stubSpec{
 		Kind:       "browser",
 		RecordFile: calls,
 		Default:    stubRule{Reply: reply},

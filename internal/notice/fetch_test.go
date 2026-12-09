@@ -23,6 +23,39 @@ const secondPage = `<html><body><ul>
   <li><span class="news_title"><a href="/2026/1120/c1a9/page.htm" title="第三篇通知标题">第三篇通知标题</a></span><span class="news_meta">2026-11-20</span></li>
 </ul></body></html>`
 
+func TestRequestSchedulerHostLimits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	scheduler := &requestScheduler{hosts: make(map[string]*hostGate), slots: make(chan struct{}, 3)}
+	acquire := func(host string) func() {
+		release, err := scheduler.acquire(ctx, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return release
+	}
+	start := time.Now()
+	defer acquire("busy")()
+	defer acquire("busy")()
+	if time.Since(start) < hostPause {
+		t.Fatal("requests for one host started too close together")
+	}
+	short, stop := context.WithTimeout(ctx, hostPause)
+	defer stop()
+	blocked := make(chan error, 1)
+	go func() {
+		release, err := scheduler.acquire(short, "busy")
+		if err == nil {
+			release()
+		}
+		blocked <- err
+	}()
+	defer acquire("free")()
+	if err := <-blocked; err != context.DeadlineExceeded {
+		t.Fatalf("third concurrent request to busy host: %v", err)
+	}
+}
+
 func TestFetchAllCollectsPagesInOrder(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

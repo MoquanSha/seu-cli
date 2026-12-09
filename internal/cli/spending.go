@@ -64,7 +64,7 @@ func addSpending(root *cobra.Command, commands *registry) {
 	}
 	session.bind(cmd, "校园卡流水查询")
 	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		loc, err := time.LoadLocation(campusTimezone)
+		loc, err := shanghaiLocation()
 		if err != nil {
 			return result{}, err
 		}

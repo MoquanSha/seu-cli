@@ -172,7 +172,20 @@ func currentHomeDir() (string, error) {
 	return "", errors.New("无法确定当前用户主目录。")
 }
 
+var callBrowserHook func(context.Context, string, object, time.Duration) (browserReply, error)
+
+type privateCredentialContextKey struct{}
+
+type privateCredential struct {
+	account  string
+	password string
+	state    string
+}
+
 func callBrowser(ctx context.Context, script string, input object, timeout time.Duration) (browserReply, error) {
+	if callBrowserHook != nil {
+		return callBrowserHook(ctx, script, input, timeout)
+	}
 	backend, err := resolveBrowserBackend()
 	if err != nil {
 		return nil, err
@@ -199,7 +212,12 @@ func callEgoBrowser(ctx context.Context, script string, input object, timeout ti
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "nodejs")
 	cmd.WaitDelay = 2 * time.Second
-	cmd.Stdin = io.MultiReader(strings.NewReader("const input = "), bytes.NewReader(encoded), strings.NewReader(";\n"+script))
+	credential, _ := ctx.Value(privateCredentialContextKey{}).(privateCredential)
+	privateInput, err := json.Marshal(credential)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stdin = io.MultiReader(strings.NewReader("const input = "), bytes.NewReader(encoded), strings.NewReader(";\nconst privateCredential = "), bytes.NewReader(privateInput), strings.NewReader(";\n"+script))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

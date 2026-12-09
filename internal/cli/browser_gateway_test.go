@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -10,16 +9,7 @@ import (
 // 跑一段拼在 campus.js 后面的脚本，逐行返回标准输出。
 func signOnOutput(t *testing.T, signOn string, scenario string) []string {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(strings.Replace(signOnFixture, "SIGNON_OVERRIDE", signOn, 1) + campusBrowser + "\n" + scenario)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, strings.Replace(signOnFixture, "SIGNON_OVERRIDE", signOn, 1)+campusBrowser+"\n"+scenario, nil)
 	return strings.Split(strings.TrimSpace(string(output)), "\n")
 }
 

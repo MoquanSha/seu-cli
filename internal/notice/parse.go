@@ -1,6 +1,7 @@
 package notice
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net/url"
@@ -67,10 +68,11 @@ func ExtractDetailed(pageURL string, body []byte, source Source) (Stats, error) 
 	if err != nil {
 		return Stats{}, fmt.Errorf("列表页地址无法解析: %w", err)
 	}
-	document, err := html.Parse(strings.NewReader(string(body)))
+	document, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
 		return Stats{}, fmt.Errorf("页面无法解析: %w", err)
 	}
+	textCache := make(map[*html.Node]string)
 	var items []Item
 	seen := map[string]bool{}
 	undated := 0
@@ -110,7 +112,7 @@ func ExtractDetailed(pageURL string, body []byte, source Source) (Stats, error) 
 			rejected++
 			return
 		}
-		date, origin := dateOf(node, target)
+		date, origin := dateOf(node, target, textCache)
 		if date == "" {
 			undated++
 			return
@@ -201,12 +203,16 @@ func cleanTitle(raw string) string {
 
 // dateOf 先在锚点自身及其近层容器里找页面文字日期，再退回链接路径里的日期。
 // 容器一旦太大就停止向上找，避免把整张列表的日期安到第一条上。
-func dateOf(anchor *html.Node, target *url.URL) (string, string) {
+func dateOf(anchor *html.Node, target *url.URL, cache map[*html.Node]string) (string, string) {
 	for node, depth := anchor, 0; node != nil && depth <= 4; node, depth = node.Parent, depth+1 {
 		if node.Type != html.ElementNode && node.Type != html.DocumentNode {
 			continue
 		}
-		content := text(node)
+		content, ok := cache[node]
+		if !ok {
+			content = text(node)
+			cache[node] = content
+		}
 		if len(content) > 1200 {
 			break
 		}

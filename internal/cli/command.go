@@ -16,6 +16,10 @@ import (
 
 var Version = "dev" // Set from package.json when building the distribution.
 
+func init() {
+	cobra.MousetrapHelpText = ""
+}
+
 type object map[string]any
 
 type result struct {

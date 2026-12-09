@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,7 +23,7 @@ func stubPortalBrowser(t *testing.T, reply string) string {
 	t.Helper()
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "browser-input")
-	installStub(t, bin, "ego-browser", stubSpec{
+	installBrowserHook(t, stubSpec{
 		Kind:       "browser",
 		RecordFile: calls,
 		Default:    stubRule{Reply: reply},
@@ -203,10 +202,6 @@ func TestPortalBrowserStates(t *testing.T) {
 
 // 页面结构来自公开门户静态模板，应用名全部为合成数据。
 func TestPortalBrowserScript(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
 	const fixture = `
 const input = { url: "https://i.seu.edu.cn/", keyword: "课表" };
 const framePath = "/SYS_TEMPLATE_DESIGN/pc/index.html";
@@ -410,12 +405,7 @@ async function scenarios() {
   ];
 }
 `
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(fixture + readPortalApps + "\nconsole.log(JSON.stringify(await scenarios()));\n")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, fixture+readPortalApps+"\nconsole.log(JSON.stringify(await scenarios()));\n", nil)
 	var outcomes []struct {
 		Name, State, Keyword string
 		Services             []string

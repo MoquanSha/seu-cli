@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -62,17 +61,8 @@ func spaceEntry(id int, name string, ownership string) string {
 // spaceScript 把合成台、campus.js 和探针拼起来交给 node 真实执行。
 func spaceScript(t *testing.T, space string, resume string, spaces string, scenario string) spaceReply {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
 	replacer := strings.NewReplacer("@@SPACE@@", space, "@@RESUME@@", resume, "@@SPACES@@", spaces)
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(replacer.Replace(spaceFixture) + campusBrowser + "\n" + scenario)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, replacer.Replace(spaceFixture)+campusBrowser+"\n"+scenario, nil)
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	var last struct {
 		Probe     object   `json:"probe"`

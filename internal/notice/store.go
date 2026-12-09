@@ -86,7 +86,7 @@ func (s *Store) Save(current *state) error {
 	}
 	current.Version = stateVersion
 	current.Updated = time.Now().Format(time.RFC3339)
-	encoded, err := json.MarshalIndent(current, "", "  ")
+	encoded, err := json.Marshal(current)
 	if err != nil {
 		return err
 	}

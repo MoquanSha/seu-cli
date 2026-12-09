@@ -60,18 +60,29 @@ func attribute<T>(_ name: String, of element: AXUIElement) -> T? {
     return value as? T
 }
 
+// Unsupported attributes have AX error values in their slots. Other slots
+// remain usable, just as for independent single-attribute reads.
+func stringAttributes(_ names: [String], of element: AXUIElement) -> [String?] {
+    var values: CFArray?
+    if AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &values) == .success,
+       let items = values as? [Any], items.count == names.count {
+        return items.map { $0 as? String }
+    }
+    return names.map { attribute($0, of: element) }
+}
+
 func workbenchApps(_ controls: ArraySlice<AXUIElement>) -> [WorkbenchApp]? {
     let deadline = ProcessInfo.processInfo.systemUptime + 4
     var apps: [WorkbenchApp] = []
     var afterSearch = false
     var newTile = false
     for control in controls {
-        guard ProcessInfo.processInfo.systemUptime < deadline,
-              let role: String = attribute(kAXRoleAttribute, of: control) else { return nil }
+        guard ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+        let fields = stringAttributes([kAXRoleAttribute, kAXTitleAttribute, kAXValueAttribute], of: control)
+        guard let role = fields[0] else { return nil }
         if !afterSearch {
-            if role == kAXTextFieldRole,
-               (attribute(kAXTitleAttribute, of: control) as String?) == "搜索" {
-                let query: String = attribute(kAXValueAttribute, of: control) ?? ""
+            if role == kAXTextFieldRole, fields[1] == "搜索" {
+                let query = fields[2] ?? ""
                 guard query.isEmpty else { return nil }
                 afterSearch = true
             }
@@ -80,7 +91,7 @@ func workbenchApps(_ controls: ArraySlice<AXUIElement>) -> [WorkbenchApp]? {
         if role == kAXImageRole {
             newTile = true
         } else if role == kAXStaticTextRole,
-                  let value: String = attribute(kAXValueAttribute, of: control), !value.isEmpty {
+                  let value = fields[2], !value.isEmpty {
             if newTile {
                 apps.append(WorkbenchApp(name: value))
                 newTile = false
@@ -105,16 +116,12 @@ func flatten(_ element: AXUIElement, depth: Int = 0) -> [AXUIElement] {
 }
 
 func label(_ element: AXUIElement) -> String? {
-    (attribute(kAXValueAttribute, of: element) as String?) ??
-    (attribute(kAXTitleAttribute, of: element) as String?) ??
-    (attribute(kAXDescriptionAttribute, of: element) as String?)
+    let fields = stringAttributes([kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute], of: element)
+    return fields[0] ?? fields[1] ?? fields[2]
 }
 
-func observe(_ process: NSRunningApplication, includeWorkbench: Bool, includeApps: Bool)
+func observe(_ windows: [AXUIElement], includeWorkbench: Bool, includeApps: Bool)
     -> (signedIn: Bool, categories: [String]?, apps: [WorkbenchApp]?) {
-    let application = AXUIElementCreateApplication(process.processIdentifier)
-    AXUIElementSetMessagingTimeout(application, 0.4)
-    let windows: [AXUIElement] = attribute(kAXWindowsAttribute, of: application) ?? []
     let mainWindows = windows.filter { (attribute(kAXTitleAttribute, of: $0) as String?) == appName }
     guard mainWindows.count == 1 else { return (false, nil, nil) }
 
@@ -125,10 +132,7 @@ func observe(_ process: NSRunningApplication, includeWorkbench: Bool, includeApp
     // Service tabs can push the workbench categories past the first page of controls.
     for (index, control) in controls.enumerated() {
         if ProcessInfo.processInfo.systemUptime > deadline { break }
-        let label: String? = attribute(kAXValueAttribute, of: control)
-            ?? attribute(kAXTitleAttribute, of: control)
-            ?? attribute(kAXDescriptionAttribute, of: control)
-        guard let label else {
+        guard let label = label(control) else {
             if !categories.isEmpty { break }
             continue
         }
@@ -209,14 +213,14 @@ guard report.accessibilityTrusted else {
     finish(report)
 }
 
-let observation = observe(instance, includeWorkbench: readWorkbench, includeApps: readCatalog)
+let application = AXUIElementCreateApplication(instance.processIdentifier)
+AXUIElementSetMessagingTimeout(application, 0.4)
+let windows: [AXUIElement] = attribute(kAXWindowsAttribute, of: application) ?? []
+let observation = observe(windows, includeWorkbench: readWorkbench, includeApps: readCatalog)
 if observation.signedIn { report.session = "signed_in" }
 report.categories = observation.categories
 report.apps = observation.apps
 if action == "messages" || action == "schedule" {
-    let app = AXUIElementCreateApplication(instance.processIdentifier)
-    AXUIElementSetMessagingTimeout(app, 0.4)
-    let windows: [AXUIElement] = attribute(kAXWindowsAttribute, of: app) ?? []
     guard let window = windows.first else { report.state = action == "messages" ? "switch_to_messages_tab" : "switch_to_schedule_tab"; finish(report) }
     let controls = flatten(window)
     let labels = controls.compactMap(label).filter { !$0.isEmpty }

@@ -2,24 +2,13 @@ package cli
 
 import (
 	"encoding/json"
-	"os/exec"
-	"strings"
 	"testing"
 )
 
 // Use the existing synthetic browser bootstrap for business-page parsing tests.
 func surveyBrowserScript(t *testing.T, module, scenario string) object {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the browser script")
-	}
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(portalTasksFixture + module + "\n" + scenario)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	out := runNodeScript(t, portalTasksFixture+module+"\n"+scenario, nil)
 	var data object
 	if err := json.Unmarshal(out, &data); err != nil {
 		t.Fatalf("%v decoding %q", err, out)

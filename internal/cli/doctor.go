@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os/exec"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -42,12 +43,29 @@ func doctorReport(ctx context.Context, findBrowser, findCampus func() (string, e
 	if _, err := findBrowser(); err != nil {
 		browser = "not_found"
 	}
+	bin, campusErr := findCampus()
+	var sessionReport object
+	var wait sync.WaitGroup
+	if session != nil {
+		if browser != "discoverable" {
+			sessionReport = object{"state": "skipped", "reason": "ego_browser_not_found"}
+		} else if campusErr != nil {
+			sessionReport = session(ctx)
+		} else {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				sessionReport = session(ctx)
+			}()
+		}
+	}
 	campus, complete := "not_found", true
-	if bin, err := findCampus(); err == nil {
+	if campusErr == nil {
 		campus, complete = diagnoseCampus(ctx, bin)
-	} else if errors.Is(err, errCampusUnsupported) {
+	} else if errors.Is(campusErr, errCampusUnsupported) {
 		campus = "unsupported_platform"
 	}
+	wait.Wait()
 	state, code := "ok", 0
 	if !complete {
 		state, code = "error", 1
@@ -61,12 +79,7 @@ func doctorReport(ctx context.Context, findBrowser, findCampus func() (string, e
 		body["browser_backend"] = backend
 	}
 	if session != nil {
-		// 只读：不新建任务空间、不接管空间、不登录；浏览器不在就明说没查。
-		report := object{"state": "skipped", "reason": "ego_browser_not_found"}
-		if browser == "discoverable" {
-			report = session(ctx)
-		}
-		body["campus_session"] = report
+		body["campus_session"] = sessionReport
 	}
 	return result{body: body, code: code}
 }

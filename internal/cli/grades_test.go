@@ -13,7 +13,7 @@ func stubGradesBrowser(t *testing.T, reply string) string {
 	t.Helper()
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "browser-input")
-	installStub(t, bin, "ego-browser", stubSpec{
+	installBrowserHook(t, stubSpec{
 		Kind:       "browser",
 		RecordFile: calls,
 		Append:     true,

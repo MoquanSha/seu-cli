@@ -49,7 +49,7 @@ func TestBookingCommandSchemas(t *testing.T) {
 func TestBookingDryRunRunsOnlyReadonlyPreflight(t *testing.T) {
 	dir := t.TempDir()
 	record := filepath.Join(dir, "browser-input")
-	installStub(t, dir, "ego-browser", stubSpec{Kind: "browser", RecordFile: record, Append: true, Default: stubRule{Reply: `{"state":"rooms_unverified"}`}})
+	installBrowserHook(t, stubSpec{Kind: "browser", RecordFile: record, Append: true, Default: stubRule{Reply: `{"state":"rooms_unverified"}`}})
 	t.Setenv("PATH", dir)
 	code, output, stderr := invoke("library", "book", "--campus", "九龙湖校区", "--area", "研修间", "--room", "101", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00")
 	if code != 0 || stderr != "" {
@@ -72,7 +72,7 @@ func TestBookingDryRunRunsOnlyReadonlyPreflight(t *testing.T) {
 func TestBookingEveryNewCommandDefaultsToDryRun(t *testing.T) {
 	dir := t.TempDir()
 	record := filepath.Join(dir, "browser-input")
-	installStub(t, dir, "ego-browser", stubSpec{Kind: "browser", RecordFile: record, Append: true, Default: stubRule{Reply: `{"state":"browser_error"}`}})
+	installBrowserHook(t, stubSpec{Kind: "browser", RecordFile: record, Append: true, Default: stubRule{Reply: `{"state":"browser_error"}`}})
 	t.Setenv("PATH", dir)
 	cases := [][]string{
 		{"library", "book", "--campus", "甲", "--area", "乙", "--room", "101", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00"},
@@ -174,7 +174,7 @@ func TestBookingStaticGuardAndReadonlyFiles(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"library.js", "sports.js", "classrooms.js", "activities.js"} {
-		command := exec.Command("git", "diff", "--", "browser", name)
+		command := exec.Command("git", "diff", "HEAD", "--", "browser/"+name)
 		command.Dir = "."
 		statusBytes, err := command.Output()
 		if err != nil {

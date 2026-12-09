@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -122,21 +121,12 @@ type repairOutcome struct {
 
 func repairScript(t *testing.T, plan map[string]string) repairOutcome {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
 	replacer := strings.NewReplacer(
 		"@@SPACE@@", plan["space"], "@@RESUME@@", plan["resume"], "@@SPACES@@", plan["spaces"],
 		"@@TABS@@", plan["tabs"], "@@PAGES@@", plan["pages"], "@@INITIAL@@", plan["initial"],
 		"@@GOTO_STATE@@", plan["goto"], "@@QUEUE@@", plan["queue"], "@@CLICKS@@", plan["clicks"],
 	)
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(replacer.Replace(repairFixture) + plan["form_fixture"] + campusBrowser + openRepair + repairProbe)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, replacer.Replace(repairFixture)+plan["form_fixture"]+campusBrowser+openRepair+repairProbe, nil)
 	var probe struct {
 		Logged    []string
 		Clicks    []string

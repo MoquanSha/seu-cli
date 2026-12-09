@@ -109,8 +109,7 @@ func fetchCampusChargers(ctx context.Context, endpoint string) ([]campusChargerS
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
-	client := &http.Client{Timeout: 8 * time.Second}
-	response, err := client.Do(request)
+	response, err := campusHTTPClient.Do(request)
 	if err != nil {
 		return nil, errors.New("充电桩实时源请求失败，请检查接口地址与网络")
 	}

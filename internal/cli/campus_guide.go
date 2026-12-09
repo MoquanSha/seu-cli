@@ -11,7 +11,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -113,7 +112,7 @@ func readGuideWiki(ctx context.Context, section, keyword string) (object, error)
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := (&http.Client{Timeout: 8 * time.Second}).Do(req)
+	resp, err := campusHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("SEU Wiki 请求失败: %w", err)
 	}

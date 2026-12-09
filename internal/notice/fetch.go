@@ -2,8 +2,10 @@ package notice
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -34,10 +36,34 @@ const (
 const (
 	defaultUserAgent   = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 	defaultTimeout     = 20 * time.Second
-	defaultConcurrency = 4
+	DefaultConcurrency = 24
 	maxBodyBytes       = 5 << 20
 	pagePause          = 300 * time.Millisecond
+	hostPause          = 100 * time.Millisecond
 )
+
+var (
+	defaultTransportOnce sync.Once
+	defaultTransport     *http.Transport
+	shanghaiLocationOnce sync.Once
+	shanghaiLocation     *time.Location
+)
+
+func noticeTransport() *http.Transport {
+	defaultTransportOnce.Do(func() {
+		defaultTransport = &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			ForceAttemptHTTP2:     true,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: time.Second,
+			DialContext:           (&net.Dialer{Timeout: 4 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			MaxIdleConns:          128, MaxIdleConnsPerHost: 4, IdleConnTimeout: 60 * time.Second,
+			TLSClientConfig:       &tls.Config{ClientSessionCache: tls.NewLRUClientSessionCache(128)},
+			ResponseHeaderTimeout: 8 * time.Second,
+		}
+	})
+	return defaultTransport
+}
 
 // Options 控制一次采集。
 type Options struct {
@@ -74,7 +100,7 @@ func FetchAll(ctx context.Context, options Options) []Result {
 	results := make([]Result, len(sources))
 	concurrency := options.Concurrency
 	if concurrency <= 0 {
-		concurrency = defaultConcurrency
+		concurrency = DefaultConcurrency
 	}
 	if concurrency > len(sources) {
 		concurrency = len(sources)
@@ -85,39 +111,72 @@ func FetchAll(ctx context.Context, options Options) []Result {
 		if timeout <= 0 {
 			timeout = defaultTimeout
 		}
-		client = &http.Client{Timeout: timeout}
+		client = &http.Client{Timeout: timeout, Transport: noticeTransport()}
 	}
 	agent := options.UserAgent
 	if agent == "" {
 		agent = defaultUserAgent
 	}
-	queue := make(chan int)
+	// A source waiting for its host does not occupy a global network slot.
+	scheduler := &requestScheduler{slots: make(chan struct{}, concurrency), hosts: make(map[string]*hostGate)}
 	var group sync.WaitGroup
-	for worker := 0; worker < concurrency; worker++ {
+	for index := range sources {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			for index := range queue {
-				results[index] = fetchSource(ctx, client, agent, sources[index])
-			}
+			results[index] = fetchSource(ctx, client, scheduler, agent, sources[index])
 		}()
 	}
-	for index := range sources {
-		select {
-		case queue <- index:
-		case <-ctx.Done():
-			results[index] = Result{
-				SourceID: sources[index].ID, SourceName: sources[index].Name,
-				Category: sources[index].Category, State: StateTimeout, Message: "采集已取消。",
-			}
-		}
-	}
-	close(queue)
 	group.Wait()
 	return results
 }
 
-func fetchSource(ctx context.Context, client *http.Client, agent string, source Source) Result {
+type hostGate struct {
+	start sync.Mutex
+	next  time.Time
+	slots chan struct{}
+}
+
+type requestScheduler struct {
+	mu    sync.Mutex
+	hosts map[string]*hostGate
+	slots chan struct{}
+}
+
+func (s *requestScheduler) acquire(ctx context.Context, hostname string) (func(), error) {
+	s.mu.Lock()
+	gate := s.hosts[hostname]
+	if gate == nil {
+		gate = &hostGate{slots: make(chan struct{}, 2)}
+		s.hosts[hostname] = gate
+	}
+	s.mu.Unlock()
+	select {
+	case gate.slots <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	gate.start.Lock()
+	defer gate.start.Unlock()
+	if delay := time.Until(gate.next); delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			<-gate.slots
+			return nil, ctx.Err()
+		}
+	}
+	select {
+	case s.slots <- struct{}{}:
+		gate.next = time.Now().Add(hostPause)
+		return func() { <-s.slots; <-gate.slots }, nil
+	case <-ctx.Done():
+		<-gate.slots
+		return nil, ctx.Err()
+	}
+}
+
+func fetchSource(ctx context.Context, client *http.Client, scheduler *requestScheduler, agent string, source Source) Result {
 	result := Result{SourceID: source.ID, SourceName: source.Name, Category: source.Category}
 	pages, err := pageURLs(source)
 	if err != nil {
@@ -140,7 +199,15 @@ func fetchSource(ctx context.Context, client *http.Client, agent string, source 
 			case <-ctx.Done():
 			}
 		}
-		body, contentType, err := request(ctx, client, agent, page, source)
+		if ctx.Err() != nil {
+			if failure == nil {
+				failed := result
+				failed.State, failed.Message = StateTimeout, "采集已取消。"
+				failure = &failed
+			}
+			break
+		}
+		body, contentType, err := request(ctx, client, scheduler, agent, page, source)
 		if err != nil {
 			if failure == nil {
 				failed := result
@@ -272,11 +339,11 @@ func urlDateOf(raw string) string {
 
 // campusToday 返回上海时间的今天，通知日期一律按上海时间比较。
 func campusToday() string {
-	location, err := time.LoadLocation("Asia/Shanghai")
-	if err != nil {
+	shanghaiLocationOnce.Do(func() { shanghaiLocation, _ = time.LoadLocation("Asia/Shanghai") })
+	if shanghaiLocation == nil {
 		return time.Now().Format("2006-01-02")
 	}
-	return time.Now().In(location).Format("2006-01-02")
+	return time.Now().In(shanghaiLocation).Format("2006-01-02")
 }
 
 func pageURLs(source Source) ([]string, error) {
@@ -296,7 +363,7 @@ func pageURLs(source Source) ([]string, error) {
 }
 
 // request 按源的配置发 GET 或带表单的 POST，JSON 接口型源需要 POST。
-func request(ctx context.Context, client *http.Client, agent, page string, source Source) ([]byte, string, error) {
+func request(ctx context.Context, client *http.Client, scheduler *requestScheduler, agent, page string, source Source) ([]byte, string, error) {
 	method := http.MethodGet
 	var payload io.Reader
 	if source.Method == "POST" {
@@ -318,6 +385,11 @@ func request(ctx context.Context, client *http.Client, agent, page string, sourc
 	request.Header.Set("User-Agent", agent)
 	request.Header.Set("Accept", "text/html,application/xhtml+xml")
 	request.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	release, err := scheduler.acquire(ctx, strings.ToLower(request.URL.Hostname()))
+	if err != nil {
+		return nil, "", err
+	}
+	defer release()
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, "", err

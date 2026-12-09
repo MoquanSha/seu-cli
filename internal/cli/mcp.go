@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,6 +29,17 @@ func addMCP(root *cobra.Command, commands *registry) {
 }
 
 func serveMCP(ctx context.Context, input io.Reader, output io.Writer, commands registry) error {
+	toolIndex := make(map[string]commandSpec, len(commands))
+	for _, spec := range commands {
+		path := strings.Fields(spec.command.CommandPath())[1:]
+		if len(path) > 0 && !(len(path) == 1 && path[0] == "mcp") {
+			toolIndex["seu_"+strings.ReplaceAll(strings.Join(path, "_"), "-", "_")] = spec
+		}
+	}
+	toolsJSON, err := json.Marshal(object{"tools": mcpTools(commands)})
+	if err != nil {
+		return err
+	}
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 4096), 4*1024*1024)
 	writer := bufio.NewWriter(output)
@@ -76,9 +88,9 @@ func serveMCP(ctx context.Context, input io.Reader, output io.Writer, commands r
 		case "ping":
 			value = object{}
 		case "tools/list":
-			value = object{"tools": mcpTools(commands)}
+			value = json.RawMessage(toolsJSON)
 		case "tools/call":
-			value, rpcErr = callMCPTool(ctx, request.Params, commands)
+			value, rpcErr = callMCPTool(ctx, request.Params, toolIndex)
 		default:
 			rpcErr = []any{-32601, "Method not found"}
 		}
@@ -173,7 +185,7 @@ func mcpProperty(p object) object {
 	return out
 }
 
-func callMCPTool(ctx context.Context, raw json.RawMessage, commands registry) (any, []any) {
+func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]commandSpec) (any, []any) {
 	var p struct {
 		Name      string                     `json:"name"`
 		Arguments map[string]json.RawMessage `json:"arguments"`
@@ -181,15 +193,8 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands registry) (a
 	if json.Unmarshal(raw, &p) != nil || p.Name == "" {
 		return nil, []any{-32602, "Invalid params"}
 	}
-	for _, spec := range commands {
+	if spec, ok := commands[p.Name]; ok {
 		path := strings.Fields(spec.command.CommandPath())[1:]
-		if len(path) == 1 && path[0] == "mcp" {
-			continue
-		}
-		name := "seu_" + strings.ReplaceAll(strings.Join(path, "_"), "-", "_")
-		if name != p.Name {
-			continue
-		}
 		argv := append([]string{}, path...)
 		for _, positional := range spec.positionals {
 			key, _ := positional["name"].(string)
@@ -278,6 +283,10 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands registry) (a
 		}
 		if text == "" {
 			text = fmt.Sprintf("command exited with status %d", code)
+		}
+		var compact bytes.Buffer
+		if json.Compact(&compact, []byte(text)) == nil {
+			text = compact.String()
 		}
 		return object{"content": []object{{"type": "text", "text": text}}, "isError": code != 0}, nil
 	}

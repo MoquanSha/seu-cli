@@ -26,6 +26,9 @@ func windowsEncodedCommand(script string) string {
 }
 
 func readCampusView(ctx context.Context, action string) (object, error) {
+	if runtime.GOOS == "windows" && !campusClientRunning() {
+		return object{"state": "client_not_running", "error": "数智东南客户端未运行"}, nil
+	}
 	var output []byte
 	switch runtime.GOOS {
 	case "windows":

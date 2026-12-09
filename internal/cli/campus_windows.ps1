@@ -18,43 +18,78 @@ if (-not $window) {
   } catch {}
 }
 if (-not $window) { @{state='client_not_running';error='未找到数智东南主窗口'} | ConvertTo-Json -Compress; exit 1 }
-try { $nodes = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) }
+# Fetch the tree and properties together. CachedChildren preserves row ancestry.
+$request = [System.Windows.Automation.CacheRequest]::new()
+$request.TreeScope = [System.Windows.Automation.TreeScope]::Subtree
+$request.TreeFilter = [System.Windows.Automation.Condition]::TrueCondition
+$request.Add([System.Windows.Automation.AutomationElement]::NameProperty)
+$request.Add([System.Windows.Automation.AutomationElement]::ControlTypeProperty)
+$selection = [System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty
+$request.Add($selection)
+try { $cached = $window.GetUpdatedCache($request) }
 catch { @{state='accessibility_denied';error='无法读取客户端辅助功能树，请检查 Windows UI 自动化权限'} | ConvertTo-Json -Compress; exit 1 }
-$labels = @()
-foreach ($node in $nodes) { if ($node.Current.Name) { $labels += [string]$node.Current.Name } }
+
 $target = if ($Action -eq 'messages') {'消息'} elseif ($Action -eq 'schedule') {'日程'} else {'工作台'}
-$selected = $false
-foreach ($node in $nodes) { if ($node.Current.Name -eq $target) { try { $selected = $node.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } catch {}; if ($selected) { break } } }
-$hasContent = if ($Action -eq 'messages') { $labels -contains '消息中心' -or @($nodes | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem }).Count -gt 0 } else { [bool]($labels | Where-Object { $_ -match '\d{4}年\d{1,2}月' }) }
-if (-not ($selected -or $hasContent)) { $state = if ($Action -eq 'messages') {'switch_to_messages_tab'} elseif ($Action -eq 'schedule') {'switch_to_schedule_tab'} else {'switch_to_workbench_tab'}; @{state=$state;error="请先在数智东南中打开「$target」视图"} | ConvertTo-Json -Compress; exit 1 }
-if ($Action -eq 'messages') {
-  $rows = @()
-  foreach ($node in $nodes) {
-    if ($node.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem) {
-      $texts = @($node.Current.Name)
-      try { foreach ($child in $node.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { if ($child.Current.Name) {$texts += [string]$child.Current.Name} } } catch {}
-      $texts = @($texts | Where-Object { $_ } | Select-Object -Unique)
-      if ($texts.Count) { $rows += @{title=$texts[0];preview=$(if($texts.Count -gt 1){$texts[1]}else{''});time=$(if($texts.Count -gt 2){$texts[2]}else{''})} }
+$known = @('日常必备','出入校园','充值缴费','学业生活','教学科研','信息资源','党团组织','后勤医疗','迎新招生','我的奖勤助贷','其他')
+$view = @{selected=$false; messageCenter=$false; month=$null; hasItem=$false}
+$apps = [System.Collections.Generic.List[object]]::new()
+$rows = [System.Collections.Generic.List[object]]::new()
+$categories = [System.Collections.Generic.List[string]]::new()
+$notices = [System.Collections.Generic.List[string]]::new()
+$activeRows = [System.Collections.Generic.List[object]]::new()
+
+function Read-CachedNode($node) {
+  $name = $node.Cached.Name
+  $isItem = $node.Cached.ControlType -eq [System.Windows.Automation.ControlType]::ListItem
+  if ($isItem) {
+    $view.hasItem = $true
+    if ($Action -eq 'catalog') {
+      if ($name) { $apps.Add(@{name=$name}) }
+    } else {
+      $parts = [System.Collections.Generic.List[string]]::new()
+      $rows.Add($parts)
+      $activeRows.Add($parts)
     }
   }
-  $notices = @($rows | Where-Object { $_.title -eq '消息中心' } | ForEach-Object { $_.preview })
-  $notices += @($labels | Where-Object { $_ -match '通知|提醒' })
-  @{state='ok';view='消息';conversations=$rows;notices=$notices} | ConvertTo-Json -Depth 8 -Compress
-} elseif ($Action -eq 'schedule') {
-  $month = $labels | Where-Object { $_ -match '\d{4}年\d{1,2}月' } | Select-Object -First 1
-  $events = @()
-  foreach ($node in $nodes) {
-    if ($node.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem) {
-      $texts = @($node.Current.Name)
-      try { foreach ($child in $node.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { if ($child.Current.Name) {$texts += [string]$child.Current.Name} } } catch {}
-      $texts = @($texts | Where-Object { $_ } | Select-Object -Unique)
-      if ($texts.Count) { $events += @{title=$texts[0];date=$(if($texts.Count -gt 1){$texts[1]}else{''});time=$(if($texts.Count -gt 2){$texts[2]}else{''});location=$(if($texts.Count -gt 3){$texts[3]}else{''})} }
+  if ($name) {
+    if ($name -eq $target -and $node.GetCachedPropertyValue($selection) -eq $true) { $view.selected = $true }
+    if ($name -eq '消息中心') { $view.messageCenter = $true }
+    if (!$view.month -and $name -match '\d{4}年\d{1,2}月') { $view.month = $name }
+    if ($Action -eq 'catalog' -and $known -contains $name -and !$categories.Contains($name)) { $categories.Add($name) }
+    if ($Action -eq 'messages' -and $name -match '通知|提醒') { $notices.Add($name) }
+    foreach ($parts in $activeRows) {
+      if ($parts.Count -lt 4 -and !$parts.Contains($name)) { $parts.Add($name) }
     }
   }
-  @{state='ok';view='日程';month=$month;events=$events} | ConvertTo-Json -Depth 8 -Compress
-} else {
-  $known = @('日常必备','出入校园','充值缴费','学业生活','教学科研','信息资源','党团组织','后勤医疗','迎新招生','我的奖勤助贷','其他')
-  $categories = @($labels | Where-Object { $known -contains $_ } | Select-Object -Unique)
-  $apps = @($nodes | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and $_.Current.Name } | ForEach-Object { @{name=$_.Current.Name} })
-  @{state='ok';app='数智东南';apps=$apps;categories=$categories} | ConvertTo-Json -Depth 8 -Compress
+  foreach ($child in $node.CachedChildren) { Read-CachedNode $child }
+  if ($isItem -and $Action -ne 'catalog') { $activeRows.RemoveAt($activeRows.Count - 1) }
 }
+foreach ($node in $cached.CachedChildren) { Read-CachedNode $node }
+$hasContent = if ($Action -eq 'messages') { $view.messageCenter -or $view.hasItem } else { [bool]$view.month }
+if (!($view.selected -or $hasContent)) {
+  $state = if ($Action -eq 'messages') {'switch_to_messages_tab'} elseif ($Action -eq 'schedule') {'switch_to_schedule_tab'} else {'switch_to_workbench_tab'}
+  @{state=$state;error="请先在数智东南中打开「$target」视图"} | ConvertTo-Json -Compress
+  exit 1
+}
+if ($Action -eq 'catalog') {
+  $report = @{state='ok';app='数智东南';apps=$apps;categories=$categories}
+} else {
+  $items = [System.Collections.Generic.List[object]]::new()
+  $centerNotices = [System.Collections.Generic.List[string]]::new()
+  foreach ($parts in $rows) {
+    if (!$parts.Count) { continue }
+    if ($Action -eq 'messages') {
+      $items.Add(@{title=$parts[0];preview=[string]$parts[1];time=[string]$parts[2]})
+      if ($parts[0] -eq '消息中心') { $centerNotices.Add([string]$parts[1]) }
+    } else {
+      $items.Add(@{title=$parts[0];date=[string]$parts[1];time=[string]$parts[2];location=[string]$parts[3]})
+    }
+  }
+  if ($Action -eq 'messages') {
+    $centerNotices.AddRange($notices)
+    $report = @{state='ok';view='消息';conversations=$items;notices=$centerNotices}
+  } else {
+    $report = @{state='ok';view='日程';month=$view.month;events=$items}
+  }
+}
+$report | ConvertTo-Json -Depth 8 -Compress

@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,7 +14,7 @@ func stubRepairHistoryBrowser(t *testing.T, reply string) string {
 	t.Helper()
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "browser-input")
-	installStub(t, bin, "ego-browser", stubSpec{
+	installBrowserHook(t, stubSpec{
 		Kind:       "browser",
 		RecordFile: calls,
 		Default:    stubRule{Reply: reply},
@@ -411,10 +410,6 @@ func clickedBox(clicks []string) bool {
 }
 
 func TestRepairHistoryBrowserScript(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed to run the embedded browser script")
-	}
 	const fixture = `
 const input = { url: "https://jsjb.seu.edu.cn/h5/", status: "办理中" };
 const tabLabels = ["待受理", "办理中", "待评价", "已评价", "已取消"];
@@ -705,12 +700,7 @@ async function scenarios() {
   ];
 }
 `
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(fixture + readRepairHistory + "\nconsole.log(JSON.stringify(await scenarios()));\n")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser script: %v\n%s", err, output)
-	}
+	output := runNodeScript(t, fixture+readRepairHistory+"\nconsole.log(JSON.stringify(await scenarios()));\n", nil)
 	// 进度请求的 query 绝不能出现在任何回执里。
 	if strings.Contains(string(output), "fixtureSecret") {
 		t.Fatalf("browser script leaked a request query: %s", output)

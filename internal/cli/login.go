@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -92,6 +93,19 @@ func addLogin(root *cobra.Command, commands *registry) {
 		if auto {
 			input["action"] = "auto"
 			input["service"] = strings.TrimSpace(service)
+			var private privateCredential
+			if runtime.GOOS == "windows" && input["service"] != "" && callBrowserHook == nil && strings.TrimSpace(os.Getenv("SEU_CLI_BROWSER")) == "" {
+				account, password, credentialErr := readWindowsCredential(input["service"].(string))
+				if credentialErr != nil {
+					private.state = "credential_unreadable"
+					if errors.Is(credentialErr, errorNotFound) {
+						private.state = "credential_missing"
+					}
+				} else {
+					private.account, private.password = account, password
+				}
+				cmd.SetContext(context.WithValue(cmd.Context(), privateCredentialContextKey{}, private))
+			}
 			timeout = autoLoginTimeout
 		} else {
 			input["action"] = "login"

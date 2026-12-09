@@ -188,7 +188,7 @@ func termStartDate(value string) (time.Time, error) {
 }
 
 func buildICSEvents(courses []icsCourse, termStart time.Time) ([]icsEvent, error) {
-	loc, err := time.LoadLocation("Asia/Shanghai")
+	loc, err := shanghaiLocation()
 	if err != nil {
 		return nil, err
 	}

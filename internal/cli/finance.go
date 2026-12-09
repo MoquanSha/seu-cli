@@ -68,7 +68,7 @@ func (q *financeQuery) fill(input object) {
 }
 
 func financeToday() (string, error) {
-	loc, err := time.LoadLocation(campusTimezone)
+	loc, err := shanghaiLocation()
 	if err != nil {
 		return "", err
 	}

@@ -36,7 +36,7 @@ func (f *noticeFilter) bind(cmd *cobra.Command, dates bool) {
 		flags.IntVar(&f.days, "days", 0, "包含当天及之前 N-1 天，与 --since 择一；0 表示不限日期")
 	}
 	flags.IntVar(&f.limit, "limit", 0, "最多返回条数；0 表示不限")
-	flags.IntVar(&f.concurrency, "concurrency", 4, "并发抓取的源数量")
+	flags.IntVar(&f.concurrency, "concurrency", notice.DefaultConcurrency, "并发抓取的请求数量")
 	flags.StringVar(&f.stateDir, "state-dir", "", "通知状态目录，默认 ~/.seu-cli 或 $SEU_CLI_STATE_DIR")
 }
 
@@ -58,8 +58,8 @@ func (f *noticeFilter) validate(cmd *cobra.Command) error {
 	if f.limit < 0 {
 		return errors.New("--limit 不能为负数。")
 	}
-	if f.concurrency < 1 || f.concurrency > 16 {
-		return errors.New("--concurrency 必须在 1 到 16 之间。")
+	if f.concurrency < 1 || f.concurrency > notice.DefaultConcurrency {
+		return fmt.Errorf("--concurrency 必须在 1 到 %d 之间。", notice.DefaultConcurrency)
 	}
 	return nil
 }
@@ -113,7 +113,7 @@ func (f *noticeFilter) load() ([]notice.Source, error) {
 }
 
 func campusNow() time.Time {
-	location, err := time.LoadLocation(campusTimezone)
+	location, err := shanghaiLocation()
 	if err != nil {
 		return time.Now()
 	}

@@ -106,6 +106,12 @@ async function handBack(task) {
 // 钥匙串凭据只在本机读取：security 的参数里只有条目名，口令只进内存。
 // input.security 只为测试替换可执行文件，正式调用走 PATH 里的 security。
 function readKeychain(service) {
+	if (typeof privateCredential !== "undefined" && (privateCredential.state || privateCredential.password)) {
+		const credential = privateCredential;
+		if (credential.state) return credential;
+		if (credential.password) secrets.push(credential.password);
+    return credential;
+  }
   if (input.security) return readMacCredential(service);
   if (process.platform === "win32") return readWindowsCredential(service);
   if (process.platform === "linux") return readLinuxCredential(service);

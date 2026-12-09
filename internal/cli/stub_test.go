@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,7 +42,9 @@ func TestMain(m *testing.M) {
 	if specPath := stubSpecPath(); specPath != "" {
 		os.Exit(runStub(specPath))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	closeJSWorkers()
+	os.Exit(code)
 }
 
 func stubSpecPath() string {
@@ -102,6 +106,34 @@ func runBrowserStub(spec stubSpec) int {
 	}
 	rawBody, _ := io.ReadAll(os.Stdin)
 	body := string(rawBody)
+	return replayBrowserStub(spec, body, os.Stdout, os.Stderr)
+}
+
+// installBrowserHook uses the same fixture rules and input recording as the executable stub.
+func installBrowserHook(t *testing.T, spec stubSpec) {
+	t.Helper()
+	previous := callBrowserHook
+	t.Cleanup(func() { callBrowserHook = previous })
+	callBrowserHook = func(ctx context.Context, script string, input object, timeout time.Duration) (browserReply, error) {
+		if signOn := signOnOverrides(); signOn != nil {
+			input = withSignOn(input, signOn)
+		}
+		encoded, err := json.Marshal(input)
+		if err != nil {
+			return nil, err
+		}
+		var stdout, stderr bytes.Buffer
+		code := replayBrowserStub(spec, "const input = "+string(encoded)+";\n"+script, &stdout, &stderr)
+		for _, data := range [][]byte{stderr.Bytes(), stdout.Bytes()} {
+			if reply := lastBrowserResult(data); reply != nil {
+				return reply, nil
+			}
+		}
+		return browserReply{"state": json.RawMessage(`"browser_error"`), "driver_exit": json.RawMessage(strconv.Itoa(code))}, nil
+	}
+}
+
+func replayBrowserStub(spec stubSpec, body string, stdout, stderr io.Writer) int {
 	firstLine, _, _ := strings.Cut(body, "\n")
 	firstLine = strings.TrimSuffix(firstLine, "\r")
 
@@ -125,17 +157,17 @@ func runBrowserStub(spec stubSpec) int {
 		}
 	}
 	if chosen.Stderr != "" {
-		_, _ = fmt.Fprint(os.Stderr, chosen.Stderr)
+		_, _ = fmt.Fprint(stderr, chosen.Stderr)
 	}
 	if chosen.Reply != "" {
-		_, _ = fmt.Fprintf(os.Stdout, "SEU_CLI_RESULT %s\n", chosen.Reply)
+		_, _ = fmt.Fprintf(stdout, "SEU_CLI_RESULT %s\n", chosen.Reply)
 	}
 	if chosen.RawLine != "" {
-		_, _ = fmt.Fprintf(os.Stdout, "%s\n", chosen.RawLine)
+		_, _ = fmt.Fprintf(stdout, "%s\n", chosen.RawLine)
 	}
 	if chosen.RawLineEnv != "" {
 		if line := os.Getenv(chosen.RawLineEnv); line != "" {
-			_, _ = fmt.Fprintf(os.Stdout, "%s\n", line)
+			_, _ = fmt.Fprintf(stdout, "%s\n", line)
 		}
 	}
 	if chosen.TouchFile != "" {

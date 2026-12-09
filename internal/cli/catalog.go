@@ -5,12 +5,26 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 )
 
 //go:embed catalog.json
 var serviceCatalog []byte
+
+var catalogOnce sync.Once
+var catalogEntries []catalogService
+var catalogErr error
+
+func loadCatalog() ([]catalogService, error) {
+	catalogOnce.Do(func() { catalogErr = json.Unmarshal(serviceCatalog, &catalogEntries) })
+	entries := append([]catalogService(nil), catalogEntries...)
+	for i := range entries {
+		entries[i].Commands = append([]string(nil), entries[i].Commands...)
+	}
+	return entries, catalogErr
+}
 
 type catalogService struct {
 	Area         string   `json:"area"`
@@ -46,8 +60,8 @@ func addCatalog(root *cobra.Command, commands *registry) {
 		if len(args) == 1 {
 			keyword = strings.ToLower(strings.TrimSpace(args[0]))
 		}
-		var entries []catalogService
-		if err := json.Unmarshal(serviceCatalog, &entries); err != nil {
+		entries, err := loadCatalog()
+		if err != nil {
 			return result{}, fmt.Errorf("读取校园服务目录: %w", err)
 		}
 		matches := make([]catalogService, 0, len(entries))
