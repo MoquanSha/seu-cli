@@ -89,7 +89,7 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 | 看附近充电点及空位 | `seu-cli campus chargers --near 桃园`。配置 `SEU_CLI_CHARGER_API` 后可加 `--alert-min 2` 检查实时空位 |
 | 查服务电话、AED、快递、校园热点 | `seu-cli campus guide --section contacts`、`seu-cli campus guide --section hot` |
 | 查住宿办事路径、手机充值 | `seu-cli campus dorm`、`seu-cli recharge guide --amount 20` |
-| 读本科教务、导出日历 | `seu-cli academic timetable --level undergrad`、`seu-cli export timetable-ics`。跑操体测、素质讲座、奖勤助贷分别见 `academic pe`、`academic suzhi-lectures`、`academic aid` |
+| 读本科教务、导出日历 | `seu-cli academic timetable --level undergrad`、`seu-cli academic timetable-ics`。跑操体测、素质讲座、奖勤助贷分别见 `academic pe`、`academic suzhi-lectures`、`academic aid` |
 | 读数智东南消息和日程 | `seu-cli campus messages --course-only`、`seu-cli campus schedule` |
 | 准备预约、连接 Agent | 查询教室、研修间、场馆或活动后预览预约，核对并确认后再用 `--confirm`。MCP 客户端可通过标准输入输出启动 `seu-cli mcp` |
 

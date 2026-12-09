@@ -19,8 +19,9 @@ var Version = "dev" // Set from package.json when building the distribution.
 type object map[string]any
 
 type result struct {
-	body any
-	code int
+	body   any
+	code   int
+	silent bool
 }
 
 type exitCode int
@@ -49,11 +50,17 @@ func (commands *registry) add(parent, cmd *cobra.Command, auth, effect string, o
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		reply, err := operate(cmd, args)
 		if err != nil {
+			if reply.silent {
+				fmt.Fprintln(cmd.ErrOrStderr(), err)
+				return exitCode(1)
+			}
 			reply = result{body: object{"state": "error", "message": err.Error()}, code: 1}
 		}
-		if err := writeJSON(cmd.OutOrStdout(), reply.body); err != nil {
-			fmt.Fprintln(cmd.ErrOrStderr(), err)
-			return exitCode(1)
+		if !reply.silent {
+			if err := writeJSON(cmd.OutOrStdout(), reply.body); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), err)
+				return exitCode(1)
+			}
 		}
 		if reply.code != 0 {
 			return exitCode(reply.code)

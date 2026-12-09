@@ -87,3 +87,16 @@ func TestChromeRunnerStaticGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestDarwinChromeCandidates(t *testing.T) {
+	candidates := darwinChromeCandidates()
+	joined := strings.Join(candidates, "\n")
+	for _, want := range []string{
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing macOS candidate %q in %v", want, candidates)
+		}
+	}
+}

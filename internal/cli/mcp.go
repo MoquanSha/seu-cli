@@ -23,7 +23,7 @@ type rpcRequest struct {
 
 func addMCP(root *cobra.Command, commands *registry) {
 	commands.add(root, &cobra.Command{Use: "mcp", Short: "MCP 工具服务（标准输入输出）"}, "none", "serve_mcp", func(cmd *cobra.Command, _ []string) (result, error) {
-		return result{body: object{"state": "ok"}}, serveMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), *commands)
+		return result{silent: true}, serveMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), *commands)
 	})
 }
 
@@ -139,13 +139,25 @@ func mcpTools(commands registry) []object {
 		if len(required) > 0 {
 			schema["required"] = required
 		}
-		tools = append(tools, object{"name": name, "description": spec.command.Short, "inputSchema": schema, "annotations": object{"readOnlyHint": spec.effect == "read", "destructiveHint": false, "openWorldHint": spec.authentication != "none"}})
+		tools = append(tools, object{"name": name, "description": spec.command.Short, "inputSchema": schema, "annotations": object{"readOnlyHint": spec.effect == "read", "destructiveHint": mcpDestructive(spec.effect), "openWorldHint": spec.authentication != "none"}})
 	}
 	return tools
 }
 
+func mcpDestructive(effect string) bool {
+	switch effect {
+	case "book_resource", "cancel_booking", "end_browser_session":
+		return true
+	default:
+		return false
+	}
+}
+
 func mcpProperty(p object) object {
 	typ, _ := p["type"].(string)
+	if nargs, _ := p["nargs"].(string); nargs == "*" || nargs == "+" {
+		typ = "array"
+	}
 	if typ == "" {
 		typ = "string"
 	}
@@ -185,8 +197,8 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands registry) (a
 			if !ok {
 				continue
 			}
-			items, array := positional["nargs"].(string)
-			_ = items
+			items, _ := positional["nargs"].(string)
+			array := items == "*" || items == "+"
 			if array {
 				var values []string
 				if json.Unmarshal(value, &values) != nil {

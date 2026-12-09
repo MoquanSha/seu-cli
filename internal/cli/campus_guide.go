@@ -87,7 +87,7 @@ func addCampusGuide(group *cobra.Command, commands *registry) {
 			body["wiki"] = wiki
 		}
 		return result{body: body}, nil
-	})
+	}, positional("keyword", "检索关键词", "?", ""))
 }
 
 func readGuideWiki(ctx context.Context, section, keyword string) (object, error) {

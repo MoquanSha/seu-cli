@@ -358,7 +358,7 @@ seu-cli recharge guide --amount 20
 | 用途 | 命令或设置 |
 | --- | --- |
 | 课表、考试、成绩 | `academic timetable`、`academic exams`、`academic grades`，可指定 `--level undergrad`、`grad` 或 `auto` |
-| 课表日历 | 将课表 JSON 作为 `export timetable-ics --input timetable.json --output timetable.ics --term-start YYYY-MM-DD` 的输入，学期首日应与教学校历相符 |
+| 课表日历 | 将课表 JSON 作为 `academic timetable-ics --input timetable.json --output timetable.ics --term-start YYYY-MM-DD` 的输入，学期首日应与教学校历相符 |
 | 本科工作台 | `academic pe`、`academic suzhi-lectures`、`academic aid` 分别对应跑操体测、素质讲座、我的奖勤助贷 |
 | 数智东南 | `campus messages` 支持 `--filter`、`--course-only`、`--notices-only` 与 `--limit`。`campus schedule` 读取日程 |
 | 预约预览 | `classrooms find` 查询资源，`classrooms book`、`library rooms book/cancel`、`sports book/cancel`、`activities book` 先预览。核对资源、时段与费用，并取得用户的明确确认后才加 `--confirm` |

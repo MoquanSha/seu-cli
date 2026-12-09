@@ -114,7 +114,7 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 | 常用电话、AED、快递 | `campus guide [关键词] --section contacts|aed|express` | 读取本地指引 |
 | SEU Wiki 条目、热点 | `campus guide [关键词] --section wiki`、`campus guide --section hot` 或 `campus guide 关键词 --live` | 匿名只读检索。测试可覆盖 `SEU_CLI_WIKI_BASE` |
 | 住宿、电费、充值 | `campus dorm`、`recharge guide --amount 20` | 在官方手机入口核对账务和支付 |
-| 本科教务 | `academic timetable|exams|grades --level undergrad`、`academic pe`、`academic suzhi-lectures`、`academic aid` | 课表 JSON 可交给 `export timetable-ics` |
+| 本科教务 | `academic timetable|exams|grades --level undergrad`、`academic pe`、`academic suzhi-lectures`、`academic aid` | 课表 JSON 可交给 `academic timetable-ics` |
 | 数智东南消息及日程 | `campus messages --course-only --limit 5`、`campus schedule` | 根据用户问题筛选 |
 | 预约 | `classrooms find/book`、`sports book/cancel`、`library rooms book/cancel`、`activities book` | 先 `schema` 查参数，预览并取得确认后才用 `--confirm` |
 | 跨平台认证及 Agent | `login --auto`、`mcp` | 支持系统凭据库和 Chrome/Edge CDP 后端，MCP 使用标准输入输出 |

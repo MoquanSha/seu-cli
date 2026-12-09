@@ -145,7 +145,7 @@ func addCampusMap(group *cobra.Command, commands *registry) {
 	flags.IntVar(&limit, "limit", 20, "最多返回的地标数")
 	commands.add(group, cmd, "none", "read", func(_ *cobra.Command, args []string) (result, error) {
 		return campusMapLookup(args, campus, category, near, to, limit)
-	})
+	}, positional("keyword", "地标关键词或路线起点", "?", ""), positional("destination", "可选路线终点", "?", ""))
 }
 
 func campusMapLookup(args []string, campus, category, near, to string, limit int) (result, error) {

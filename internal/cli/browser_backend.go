@@ -89,7 +89,29 @@ func chromeExecutable() (string, error) {
 			}
 		}
 	}
+	if runtime.GOOS == "darwin" {
+		for _, p := range darwinChromeCandidates() {
+			if isExecutableFile(p) {
+				return p, nil
+			}
+		}
+	}
 	return "", errors.New("Chrome or Edge not found")
+}
+
+func darwinChromeCandidates() []string {
+	candidates := []string{
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		"/Applications/Chromium.app/Contents/MacOS/Chromium",
+	}
+	if h, err := currentHomeDir(); err == nil && h != "" {
+		candidates = append(candidates,
+			filepath.Join(h, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+			filepath.Join(h, "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+		)
+	}
+	return candidates
 }
 
 func chromeProfileDir() (string, error) {

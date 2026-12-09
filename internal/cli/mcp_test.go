@@ -65,3 +65,79 @@ func testMCPRegistry() registry {
 	commands.add(root, &cobra.Command{Use: "schema", Short: "Inspect schema"}, "none", "read", func(*cobra.Command, []string) (result, error) { return result{body: object{"state": "ok"}}, nil }, positional("command", "Command path", "*", []string{}))
 	return commands
 }
+
+func TestMCPRunNoTrailingStdoutOnEOF(t *testing.T) {
+	cmd := newRoot()
+	var stdout, stderr strings.Builder
+	cmd.SetArgs([]string{"mcp"})
+	cmd.SetIn(strings.NewReader("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n"))
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("execute mcp: %v (stderr=%q)", err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("expected exactly 1 JSON-RPC line on EOF, got %d: %q", len(lines), stdout.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &resp); err != nil || resp["id"] != float64(1) {
+		t.Fatalf("unexpected mcp stdout line: %q (%v)", lines[0], err)
+	}
+}
+
+func TestMCPSinglePositionalAndDestructiveHints(t *testing.T) {
+	cmd := newRoot()
+	req := strings.Join([]string{
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"seu_catalog\",\"arguments\":{\"keyword\":\"课表\"}}}",
+		"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"seu_campus_map\",\"arguments\":{\"keyword\":\"桃园\"}}}",
+		"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"seu_campus_guide\",\"arguments\":{\"keyword\":\"网信\"}}}",
+	}, "\n") + "\n"
+	var stdout, stderr strings.Builder
+	cmd.SetArgs([]string{"mcp"})
+	cmd.SetIn(strings.NewReader(req))
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("execute mcp: %v (stderr=%q)", err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 responses, got %d: %q", len(lines), stdout.String())
+	}
+	var listResp map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &listResp); err != nil {
+		t.Fatal(err)
+	}
+	tools := listResp["result"].(map[string]any)["tools"].([]any)
+	hints := map[string]bool{}
+	for _, raw := range tools {
+		tool := raw.(map[string]any)
+		ann := tool["annotations"].(map[string]any)
+		hints[tool["name"].(string)] = ann["destructiveHint"].(bool)
+	}
+	for _, wantTrue := range []string{"seu_library_book", "seu_library_cancel", "seu_sports_book", "seu_sports_cancel", "seu_logout"} {
+		if !hints[wantTrue] {
+			t.Errorf("expected destructiveHint=true for %s", wantTrue)
+		}
+	}
+	for _, wantFalse := range []string{"seu_catalog", "seu_campus_map", "seu_campus_guide"} {
+		if hints[wantFalse] {
+			t.Errorf("expected destructiveHint=false for %s", wantFalse)
+		}
+	}
+	for idx, wantSubstr := range []string{"课表", "桃园", "网信"} {
+		var resp map[string]any
+		if err := json.Unmarshal([]byte(lines[idx+1]), &resp); err != nil {
+			t.Fatalf("line %d decode: %v", idx+1, err)
+		}
+		if resp["error"] != nil {
+			t.Fatalf("line %d unexpected rpc error: %v", idx+1, resp["error"])
+		}
+		text := resp["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+		if !strings.Contains(text, wantSubstr) {
+			t.Fatalf("line %d expected %q in result text: %s", idx+1, wantSubstr, text)
+		}
+	}
+}
