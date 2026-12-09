@@ -22,13 +22,171 @@ type rpcRequest struct {
 	Params  json.RawMessage `json:"params"`
 }
 
+type mcpGroupDef struct {
+	Name        string
+	Description string
+	Actions     map[string]string
+	ActionOrder []string
+	ReadOnly    bool
+	Destructive bool
+	OpenWorld   bool
+}
+
+var mcpDomainGroups = []mcpGroupDef{
+	{
+		Name:        "seu_academic",
+		Description: "教务/课表/成绩/考试/日历/跑操/奖助。常用: timetable(level,term,week,ics,term-start), grades(level,term), exams(level), timetable_ics(input,output,term-start), pe, suzhi_lectures, aid。",
+		ActionOrder: []string{"timetable", "exams", "grades", "timetable_ics", "pe", "suzhi_lectures", "aid", "lectures", "certificates", "graduation_guides"},
+		Actions: map[string]string{
+			"timetable":         "seu_academic_timetable",
+			"exams":             "seu_academic_exams",
+			"grades":            "seu_grades",
+			"timetable_ics":     "seu_academic_timetable_ics",
+			"pe":                "seu_academic_pe",
+			"suzhi_lectures":    "seu_academic_suzhi_lectures",
+			"aid":               "seu_academic_aid",
+			"lectures":          "seu_academic_lectures",
+			"certificates":      "seu_academic_certificates",
+			"graduation_guides": "seu_academic_graduation_guides",
+		},
+		ReadOnly: true, OpenWorld: true,
+	},
+	{
+		Name:        "seu_campus",
+		Description: "三校区地图/充电桩/生活指南/消息/日程/校历。常用: map(keyword,campus,near,to,category), chargers(near,campus,alert-min), guide(keyword,section,live), messages(filter,course-only,notices-only,limit), schedule, calendar(year), dorm, shuttle, services, catalog。",
+		ActionOrder: []string{"map", "chargers", "guide", "dorm", "messages", "schedule", "calendar", "shuttle", "services", "catalog"},
+		Actions: map[string]string{
+			"map":      "seu_campus_map",
+			"chargers": "seu_campus_chargers",
+			"guide":    "seu_campus_guide",
+			"dorm":     "seu_campus_dorm",
+			"messages": "seu_campus_messages",
+			"schedule": "seu_campus_schedule",
+			"calendar": "seu_campus_calendar",
+			"shuttle":  "seu_campus_shuttle",
+			"services": "seu_services",
+			"catalog":  "seu_catalog",
+		},
+		ReadOnly: true, OpenWorld: false,
+	},
+	{
+		Name:        "seu_card_finance",
+		Description: "一卡通余额/消费/充值指引/校园网/财务。常用: balance(item), spending(from,to), recharge_guide(amount), recharge_status, network, finance_income, finance_tuition, finance_subsidies, finance_reimburse。",
+		ActionOrder: []string{"balance", "spending", "recharge_status", "recharge_open", "recharge_alert", "recharge_guide", "network", "finance_income", "finance_tuition", "finance_subsidies", "finance_reimburse"},
+		Actions: map[string]string{
+			"balance":           "seu_balance",
+			"spending":          "seu_spending",
+			"recharge_status":   "seu_recharge_status",
+			"recharge_open":     "seu_recharge_open",
+			"recharge_alert":    "seu_recharge_alert",
+			"recharge_guide":    "seu_recharge_guide",
+			"network":           "seu_network",
+			"finance_income":    "seu_finance_income",
+			"finance_tuition":   "seu_finance_tuition",
+			"finance_subsidies": "seu_finance_subsidies",
+			"finance_reimburse": "seu_finance_reimburse",
+		},
+		ReadOnly: true, OpenWorld: true,
+	},
+	{
+		Name:        "seu_booking",
+		Description: "图书馆/体育馆/空教室/活动预约(默认离线预演,加confirm提交)。常用: library_book(campus,area,room,date,start,end,confirm), library_cancel(id,confirm), sports_book(resource,date,start,end,confirm), classrooms_find(campus,building,date,start,end,seats), activities_book(id,confirm)。",
+		ActionOrder: []string{"library_book", "library_cancel", "library_seats", "sports_book", "sports_cancel", "sports_resources", "sports_slots", "sports_appointments", "classrooms_find", "classrooms_book", "classrooms_tree", "activities_book", "activities_list"},
+		Actions: map[string]string{
+			"library_book":        "seu_library_book",
+			"library_cancel":      "seu_library_cancel",
+			"library_seats":       "seu_library_seats",
+			"sports_book":         "seu_sports_book",
+			"sports_cancel":       "seu_sports_cancel",
+			"sports_resources":    "seu_sports_resources",
+			"sports_slots":        "seu_sports_slots",
+			"sports_appointments": "seu_sports_appointments",
+			"classrooms_find":     "seu_classrooms_find",
+			"classrooms_book":     "seu_classrooms_book",
+			"classrooms_tree":     "seu_classrooms",
+			"activities_book":     "seu_activities_book",
+			"activities_list":     "seu_activities",
+		},
+		ReadOnly: false, Destructive: true, OpenWorld: true,
+	},
+	{
+		Name:        "seu_notices",
+		Description: "公开通知与讲座抓取/检索(无需登录)。actions: list(category,keyword,limit), fetch(category,source,limit), sync, sources(category), status。",
+		ActionOrder: []string{"list", "fetch", "sync", "sources", "status"},
+		Actions: map[string]string{
+			"list":    "seu_notices_list",
+			"fetch":   "seu_notices_fetch",
+			"sync":    "seu_notices_sync",
+			"sources": "seu_notices_sources",
+			"status":  "seu_notices_status",
+		},
+		ReadOnly: true, OpenWorld: true,
+	},
+	{
+		Name:        "seu_portal_repair",
+		Description: "办事大厅/报修/本科评教查询。actions: portal_apps(keyword), portal_application(keyword), portal_tasks, repair_list, repair_detail(id), repair_prepare, evaluation。",
+		ActionOrder: []string{"portal_apps", "portal_application", "portal_tasks", "repair_list", "repair_detail", "repair_prepare", "evaluation"},
+		Actions: map[string]string{
+			"portal_apps":        "seu_portal_apps",
+			"portal_application": "seu_portal_application",
+			"portal_tasks":       "seu_portal_tasks",
+			"repair_list":        "seu_repair_list",
+			"repair_detail":      "seu_repair_detail",
+			"repair_prepare":     "seu_repair_prepare",
+			"evaluation":         "seu_evaluation",
+		},
+		ReadOnly: true, OpenWorld: true,
+	},
+	{
+		Name:        "seu_session",
+		Description: "环境诊断与统一认证会话管理。actions: doctor, login(auto,service), session, logout, list。",
+		ActionOrder: []string{"doctor", "login", "session", "logout", "list"},
+		Actions: map[string]string{
+			"doctor":  "seu_doctor",
+			"login":   "seu_login",
+			"session": "seu_session",
+			"logout":  "seu_logout",
+			"list":    "seu_list",
+		},
+		ReadOnly: false, Destructive: true, OpenWorld: true,
+	},
+	{
+		Name:        "seu_briefing",
+		Description: "每日校园简报与命令自检。actions: today(offline,campus,near,date), schema(command)。",
+		ActionOrder: []string{"today", "schema"},
+		Actions: map[string]string{
+			"today":  "seu_today",
+			"schema": "seu_schema",
+		},
+		ReadOnly: true, OpenWorld: true,
+	},
+	{
+		Name:        "seu_discover",
+		Description: "按需查询任意命令完整参数 Schema 或服务目录。actions: schema(command), list, catalog(keyword)。",
+		ActionOrder: []string{"schema", "list", "catalog"},
+		Actions: map[string]string{
+			"schema":  "seu_schema",
+			"list":    "seu_list",
+			"catalog": "seu_catalog",
+		},
+		ReadOnly: true, OpenWorld: false,
+	},
+}
+
 func addMCP(root *cobra.Command, commands *registry) {
-	commands.add(root, &cobra.Command{Use: "mcp", Short: "MCP 工具服务（标准输入输出）"}, "none", "serve_mcp", func(cmd *cobra.Command, _ []string) (result, error) {
-		return result{silent: true}, serveMCP(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), *commands)
+	var flat bool
+	cmd := &cobra.Command{Use: "mcp", Short: "MCP 工具服务（标准输入输出）"}
+	cmd.Flags().BoolVar(&flat, "flat", false, "以平铺模式暴露全部子命令工具（兼容模式）")
+	commands.add(root, cmd, "none", "serve_mcp", func(cmd *cobra.Command, _ []string) (result, error) {
+		return result{silent: true}, serveMCPWithMode(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), *commands, flat)
 	})
 }
 
 func serveMCP(ctx context.Context, input io.Reader, output io.Writer, commands registry) error {
+	return serveMCPWithMode(ctx, input, output, commands, true)
+}
+
+func serveMCPWithMode(ctx context.Context, input io.Reader, output io.Writer, commands registry, flat bool) error {
 	toolIndex := make(map[string]commandSpec, len(commands))
 	for _, spec := range commands {
 		path := strings.Fields(spec.command.CommandPath())[1:]
@@ -36,7 +194,17 @@ func serveMCP(ctx context.Context, input io.Reader, output io.Writer, commands r
 			toolIndex["seu_"+strings.ReplaceAll(strings.Join(path, "_"), "-", "_")] = spec
 		}
 	}
-	toolsJSON, err := json.Marshal(object{"tools": mcpTools(commands)})
+	groupIndex := make(map[string]mcpGroupDef, len(mcpDomainGroups))
+	for _, g := range mcpDomainGroups {
+		groupIndex[g.Name] = g
+	}
+	var toolsList []object
+	if flat {
+		toolsList = mcpTools(commands)
+	} else {
+		toolsList = mcpGroupedTools()
+	}
+	toolsJSON, err := json.Marshal(object{"tools": toolsList})
 	if err != nil {
 		return err
 	}
@@ -84,13 +252,13 @@ func serveMCP(ctx context.Context, input io.Reader, output io.Writer, commands r
 			if params.ProtocolVersion == "2024-11-05" || params.ProtocolVersion == "2025-03-26" {
 				version = params.ProtocolVersion
 			}
-			value = object{"protocolVersion": version, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "seu-cli", "version": Version}, "instructions": "通过工具访问 seu-cli 命令。"}
+			value = object{"protocolVersion": version, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "seu-cli", "version": Version}, "instructions": "通过工具访问 seu-cli 命令。需要某命令完整参数时调用 seu_discover(action=schema)。"}
 		case "ping":
 			value = object{}
 		case "tools/list":
 			value = json.RawMessage(toolsJSON)
 		case "tools/call":
-			value, rpcErr = callMCPTool(ctx, request.Params, toolIndex)
+			value, rpcErr = callMCPTool(ctx, request.Params, toolIndex, groupIndex)
 		default:
 			rpcErr = []any{-32601, "Method not found"}
 		}
@@ -99,6 +267,30 @@ func serveMCP(ctx context.Context, input io.Reader, output io.Writer, commands r
 		}
 	}
 	return scanner.Err()
+}
+
+func mcpGroupedTools() []object {
+	tools := make([]object, 0, len(mcpDomainGroups))
+	for _, g := range mcpDomainGroups {
+		tools = append(tools, object{
+			"name":        g.Name,
+			"description": g.Description,
+			"inputSchema": object{
+				"type":     "object",
+				"required": []string{"action"},
+				"properties": object{
+					"action": object{"type": "string", "enum": g.ActionOrder},
+					"params": object{"type": "object", "description": "命令参数键值"},
+				},
+			},
+			"annotations": object{
+				"readOnlyHint":    g.ReadOnly,
+				"destructiveHint": g.Destructive,
+				"openWorldHint":   g.OpenWorld,
+			},
+		})
+	}
+	return tools
 }
 
 func writeRPC(w *bufio.Writer, id json.RawMessage, result any, rpcErr []any) error {
@@ -128,7 +320,7 @@ func mcpTools(commands registry) []object {
 		name := "seu_" + strings.ReplaceAll(strings.Join(path, "_"), "-", "_")
 		props, required := object{}, []string{}
 		spec.command.Flags().VisitAll(func(f *pflag.Flag) {
-			if f.Hidden || f.Name == "help" {
+			if f.Hidden || f.Name == "help" || f.Name == "space" || f.Name == "resume" {
 				return
 			}
 			p := flagSchema(f)
@@ -185,7 +377,47 @@ func mcpProperty(p object) object {
 	return out
 }
 
-func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]commandSpec) (any, []any) {
+func mcpRecoveryHint(state string) object {
+	switch state {
+	case "login_required", "login_pending":
+		return object{"action": "login", "command": "seu-cli login", "reason": "需要校园统一认证登录会话"}
+	case "credential_missing", "credential_unreadable":
+		return object{"action": "configure_credentials", "command": "seu-cli auth setup", "reason": "本机钥匙串/凭据管理器缺少或无法读取凭据"}
+	case "client_not_running":
+		return object{"action": "start_client", "command": "打开数智东南桌面客户端后重试", "reason": "未检测到数智东南运行进程"}
+	case "accessibility_denied", "accessibility_not_granted":
+		return object{"action": "grant_accessibility", "command": "在系统设置中授予辅助功能权限后重试", "reason": "缺少辅助功能读取权限"}
+	case "slot_conflict", "slot_unavailable":
+		return object{"action": "choose_alternative_slot", "command": "选择 nearest_free_slots 中的可用时段重试", "reason": "目标时段不可用或已冲突"}
+	case "confirm_token_mismatch":
+		return object{"action": "rerun_dry_run", "command": "去掉 --confirm 重新预演获取最新 confirm_token", "reason": "确认令牌与当前预约参数不一致"}
+	case "browser_timeout", "browser_error":
+		return object{"action": "diagnose", "command": "seu-cli doctor", "reason": "浏览器驱动超时或异常，建议先运行诊断"}
+	default:
+		return object{"action": "diagnose", "command": "seu-cli doctor", "reason": "命令返回非成功状态: " + state}
+	}
+}
+
+func enrichMCPJSON(raw string) string {
+	var body map[string]any
+	if json.Unmarshal([]byte(raw), &body) == nil {
+		if state, ok := body["state"].(string); ok && state != "" && state != "ok" && state != "dry_run_ready" {
+			if _, exists := body["recovery"]; !exists {
+				body["recovery"] = mcpRecoveryHint(state)
+			}
+		}
+		if encoded, err := json.Marshal(body); err == nil {
+			return string(encoded)
+		}
+	}
+	var compact bytes.Buffer
+	if json.Compact(&compact, []byte(raw)) == nil {
+		return compact.String()
+	}
+	return raw
+}
+
+func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]commandSpec, groups map[string]mcpGroupDef) (any, []any) {
 	var p struct {
 		Name      string                     `json:"name"`
 		Arguments map[string]json.RawMessage `json:"arguments"`
@@ -193,102 +425,143 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]c
 	if json.Unmarshal(raw, &p) != nil || p.Name == "" {
 		return nil, []any{-32602, "Invalid params"}
 	}
-	if spec, ok := commands[p.Name]; ok {
-		path := strings.Fields(spec.command.CommandPath())[1:]
-		argv := append([]string{}, path...)
-		for _, positional := range spec.positionals {
-			key, _ := positional["name"].(string)
-			value, ok := p.Arguments[key]
-			if !ok {
-				continue
+	targetName := p.Name
+	argsMap := p.Arguments
+	if group, isGroup := groups[p.Name]; isGroup {
+		rawAction, ok := p.Arguments["action"]
+		if !ok {
+			return nil, []any{-32602, "Invalid params: missing action"}
+		}
+		var action string
+		if json.Unmarshal(rawAction, &action) != nil || action == "" {
+			return nil, []any{-32602, "Invalid params: invalid action"}
+		}
+		mapped, ok := group.Actions[action]
+		if !ok {
+			return nil, []any{-32602, "Invalid params: unknown action " + action}
+		}
+		targetName = mapped
+		merged := map[string]json.RawMessage{}
+		for k, v := range p.Arguments {
+			if k != "action" && k != "params" {
+				merged[k] = v
 			}
-			items, _ := positional["nargs"].(string)
-			array := items == "*" || items == "+"
-			if array {
-				var values []string
-				if json.Unmarshal(value, &values) != nil {
-					return nil, []any{-32602, "Invalid params"}
-				}
-				argv = append(argv, values...)
-				continue
+		}
+		if rawParams, hasParams := p.Arguments["params"]; hasParams && len(rawParams) > 0 && string(rawParams) != "null" {
+			var nested map[string]json.RawMessage
+			if json.Unmarshal(rawParams, &nested) != nil {
+				return nil, []any{-32602, "Invalid params: params must be an object"}
 			}
-			var v string
-			if json.Unmarshal(value, &v) != nil {
+			for k, v := range nested {
+				merged[k] = v
+			}
+		}
+		argsMap = merged
+	}
+	spec, ok := commands[targetName]
+	if !ok {
+		if targetName == "seu_today" {
+			text := enrichMCPJSON(`{"state":"not_implemented","message":"seu-cli today 将在下一阶段接入，可先组合调用 seu_academic / seu_campus / seu_notices"}`)
+			return object{"content": []object{{"type": "text", "text": text}}, "isError": true}, nil
+		}
+		return nil, []any{-32602, "Unknown tool"}
+	}
+	path := strings.Fields(spec.command.CommandPath())[1:]
+	argv := append([]string{}, path...)
+	for _, positional := range spec.positionals {
+		key, _ := positional["name"].(string)
+		value, ok := argsMap[key]
+		if !ok {
+			continue
+		}
+		items, _ := positional["nargs"].(string)
+		array := items == "*" || items == "+"
+		if array {
+			var values []string
+			if json.Unmarshal(value, &values) != nil {
 				return nil, []any{-32602, "Invalid params"}
 			}
-			argv = append(argv, v)
+			argv = append(argv, values...)
+			continue
 		}
-		var argumentErr bool
-		spec.command.Flags().VisitAll(func(f *pflag.Flag) {
-			if argumentErr || f.Hidden || f.Name == "help" {
-				return
-			}
-			value, ok := p.Arguments[f.Name]
-			if !ok {
-				return
-			}
-			switch f.Value.Type() {
-			case "bool":
-				var v bool
-				if json.Unmarshal(value, &v) != nil {
-					argumentErr = true
-				} else if v {
-					argv = append(argv, "--"+f.Name)
-				}
-			case "int":
-				var n json.Number
-				d := json.NewDecoder(strings.NewReader(string(value)))
-				d.UseNumber()
-				var v any
-				if d.Decode(&v) != nil {
-					argumentErr = true
-					return
-				}
-				n, _ = v.(json.Number)
-				i, e := strconv.ParseInt(string(n), 10, 64)
-				if e != nil || strconv.IntSize == 32 && (i < math.MinInt32 || i > math.MaxInt32) {
-					argumentErr = true
-					return
-				}
-				argv = append(argv, "--"+f.Name, strconv.FormatInt(i, 10))
-			case "stringSlice", "stringArray":
-				var values []string
-				if json.Unmarshal(value, &values) != nil {
-					argumentErr = true
-					return
-				}
-				for _, v := range values {
-					argv = append(argv, "--"+f.Name, v)
-				}
-			default:
-				var v string
-				if json.Unmarshal(value, &v) != nil {
-					argumentErr = true
-					return
-				}
-				argv = append(argv, "--"+f.Name, v)
-			}
-		})
-		if argumentErr {
+		var v string
+		if json.Unmarshal(value, &v) != nil {
 			return nil, []any{-32602, "Invalid params"}
 		}
-		var stdout, stderr strings.Builder
-		code := Run(ctx, argv, &stdout, &stderr)
-		text := stdout.String()
-		if stderr.Len() > 0 {
-			if text != "" {
-				text += "\n"
-			}
-			text += stderr.String()
-		}
-		if text == "" {
-			text = fmt.Sprintf("command exited with status %d", code)
-		}
-		var compact bytes.Buffer
-		if json.Compact(&compact, []byte(text)) == nil {
-			text = compact.String()
-		}
-		return object{"content": []object{{"type": "text", "text": text}}, "isError": code != 0}, nil
+		argv = append(argv, v)
 	}
-	return nil, []any{-32602, "Unknown tool"}
+	var argumentErr bool
+	spec.command.Flags().VisitAll(func(f *pflag.Flag) {
+		if argumentErr || f.Hidden || f.Name == "help" {
+			return
+		}
+		value, ok := argsMap[f.Name]
+		if !ok {
+			alt := strings.ReplaceAll(f.Name, "-", "_")
+			if alt != f.Name {
+				value, ok = argsMap[alt]
+			}
+		}
+		if !ok {
+			return
+		}
+		switch f.Value.Type() {
+		case "bool":
+			var v bool
+			if json.Unmarshal(value, &v) != nil {
+				argumentErr = true
+			} else if v {
+				argv = append(argv, "--"+f.Name)
+			}
+		case "int":
+			var n json.Number
+			d := json.NewDecoder(strings.NewReader(string(value)))
+			d.UseNumber()
+			var v any
+			if d.Decode(&v) != nil {
+				argumentErr = true
+				return
+			}
+			n, _ = v.(json.Number)
+			i, e := strconv.ParseInt(string(n), 10, 64)
+			if e != nil || strconv.IntSize == 32 && (i < math.MinInt32 || i > math.MaxInt32) {
+				argumentErr = true
+				return
+			}
+			argv = append(argv, "--"+f.Name, strconv.FormatInt(i, 10))
+		case "stringSlice", "stringArray":
+			var values []string
+			if json.Unmarshal(value, &values) != nil {
+				argumentErr = true
+				return
+			}
+			for _, v := range values {
+				argv = append(argv, "--"+f.Name, v)
+			}
+		default:
+			var v string
+			if json.Unmarshal(value, &v) != nil {
+				argumentErr = true
+				return
+			}
+			argv = append(argv, "--"+f.Name, v)
+		}
+	})
+	if argumentErr {
+		return nil, []any{-32602, "Invalid params"}
+	}
+	var stdout, stderr strings.Builder
+	code := Run(ctx, argv, &stdout, &stderr)
+	text := stdout.String()
+	if stderr.Len() > 0 {
+		if text != "" {
+			text += "\n"
+		}
+		text += stderr.String()
+	}
+	if text == "" {
+		text = fmt.Sprintf("command exited with status %d", code)
+	}
+	text = enrichMCPJSON(text)
+	return object{"content": []object{{"type": "text", "text": text}}, "isError": code != 0}, nil
 }

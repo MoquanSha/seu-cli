@@ -119,6 +119,11 @@ func addGrades(root *cobra.Command, commands *registry) {
 	}
 	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		lvl := *level
+		if lvl == "auto" {
+			if cached := readCachedStudentLevel(); cached != "" {
+				lvl = cached
+			}
+		}
 		input := session.input(cmd)
 		input["level"], input["term"], input["kind"] = lvl, term, "grades"
 		script := campusBrowser + readGradesScript
@@ -139,6 +144,7 @@ func addGrades(root *cobra.Command, commands *registry) {
 				return result{}, err
 			}
 			lvl = "grad"
+			writeCachedStudentLevel("grad")
 		}
 		if lvl != "grad" && !undergradReplySafe(reply) {
 			return result{body: object{"state": "grades_unverified"}, code: 1}, nil
@@ -155,6 +161,7 @@ func addGrades(root *cobra.Command, commands *registry) {
 			if err != nil {
 				return result{body: object{"state": "grades_unverified"}, code: 1}, nil
 			}
+			writeCachedStudentLevel("undergrad")
 			if newSpace {
 				finishLookup(cmd.Context(), reply)
 			}

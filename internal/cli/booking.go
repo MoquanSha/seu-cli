@@ -127,8 +127,14 @@ func bookingPreview(req bookingRequest, notes ...string) result {
 				"reason": req.Reason, "id": req.ID,
 			},
 		},
-		"message": "请加 --confirm 确认提交预约",
-		"notes":   notes,
+		"confirm_token": bookingConfirmToken(req),
+		"message": func() string {
+			if req.Action == "cancel" {
+				return "请加 --confirm 确认取消预约"
+			}
+			return "请加 --confirm 确认提交预约"
+		}(),
+		"notes": notes,
 	}}
 }
 
@@ -185,9 +191,12 @@ func libraryDryRun(cmd *cobra.Command, req bookingRequest, session sessionFlags)
 	input := session.input(cmd)
 	input["kind"], input["url"], input["campus"] = "rooms", libraryRoomsPortal, req.Campus
 	input["area"], input["date"] = req.Area, req.Date
-	reply, err := callBrowser(cmd.Context(), campusBrowser+readLibrary, input, 120*time.Second)
+	reply, err := callBrowser(cmd.Context(), campusBrowser+readLibrary, input, bookingLiveCheckTimeout)
 	if err != nil {
 		return bookingPreview(req, "只读时段查询暂不可用，预约状态未核验。")
+	}
+	if reply.state() == "login_required" || reply.state() == "login_pending" {
+		return result{code: 1, body: object{"state": reply.state(), "service": req.Service, "action": req.Action, "dry_run": true, "message": "需要先完成校园统一认证登录再进行实时时段核验。"}}
 	}
 	if reply.state() != "ok" {
 		return bookingPreview(req, "只读时段查询未完成，预约状态未核验。")
@@ -221,9 +230,12 @@ func libraryDryRun(cmd *cobra.Command, req bookingRequest, session sessionFlags)
 				return bookingPreview(req, "只读查询显示该时段暂未发现冲突，提交前请在预约页面复核。")
 			}
 		}
-		body := bookingPreview(req, "只读查询发现目标时段存在冲突。").body.(object)
+		body := bookingPreview(req, "只读查询发现目标时段存在冲突，请改选空闲时段。").body.(object)
+		body["state"] = "slot_conflict"
 		body["conflict"] = true
-		return result{body: body}
+		body["nearest_free_slots"] = windows
+		body["message"] = "目标时段存在冲突，请从 nearest_free_slots 中改选空闲时段。"
+		return result{body: body, code: 1}
 	}
 	return bookingPreview(req, "未找到完全匹配的房间名称，预约状态未核验。")
 }
@@ -232,9 +244,12 @@ func sportsDryRun(cmd *cobra.Command, req bookingRequest, session sessionFlags) 
 	input := session.input(cmd)
 	input["scope"], input["resource"], input["date"] = sportsWireSlots, req.Resource, req.Date
 	input["limit"], input["offset"] = sportsDefaultLimit, 0
-	reply, err := callBrowser(cmd.Context(), campusBrowser+readSports, input, 120*time.Second)
+	reply, err := callBrowser(cmd.Context(), campusBrowser+readSports, input, bookingLiveCheckTimeout)
 	if err != nil {
 		return bookingPreview(req, "只读场馆查询暂不可用，实时可用状态未核验。")
+	}
+	if reply.state() == "login_required" || reply.state() == "login_pending" {
+		return result{code: 1, body: object{"state": reply.state(), "service": req.Service, "action": req.Action, "dry_run": true, "message": "需要先完成校园统一认证登录再进行实时场馆核验。"}}
 	}
 	sportsFinish(cmd, reply)
 	if reply.state() != "ok" {
@@ -249,14 +264,18 @@ func sportsDryRun(cmd *cobra.Command, req bookingRequest, session sessionFlags) 
 			return bookingPreview(req, "已核验场馆与时段定义，指定日期的实时余量仍需在预约页面确认。")
 		}
 	}
-	body := bookingPreview(req, "只读场馆查询未找到完全匹配的时段。等待页面核验前不要提交。").body.(object)
+	body := bookingPreview(req, "只读场馆查询未找到匹配的可用时段，请改选其它时段。").body.(object)
+	body["state"] = "slot_conflict"
+	body["conflict"] = true
 	body["availability"] = "slot_unavailable"
-	return result{body: body}
+	body["nearest_free_slots"] = report["slots"]
+	body["message"] = "目标时段不可用，请从 nearest_free_slots 中改选时段。"
+	return result{body: body, code: 1}
 }
 
 func libraryClassroomDryRun(cmd *cobra.Command, req bookingRequest, preview result) result {
 	input := object{"campus": req.Campus, "building": req.Building, "date": req.Date}
-	reply, err := callBrowser(cmd.Context(), campusBrowser+readClassrooms, input, 120*time.Second)
+	reply, err := callBrowser(cmd.Context(), campusBrowser+readClassrooms, input, bookingLiveCheckTimeout)
 	if err != nil {
 		return bookingPreview(req, "只读占用查询暂不可用，借用时段未核验。")
 	}
@@ -283,9 +302,10 @@ func libraryClassroomDryRun(cmd *cobra.Command, req bookingRequest, preview resu
 			if start, _ := segment["start"].(string); start < req.End {
 				if end, _ := segment["end"].(string); req.Start < end {
 					body := preview.body.(object)
+					body["state"] = "slot_conflict"
 					body["conflict"] = true
-					body["message"] = "只读查询发现目标教室时段存在占用，请按校内流程处理。"
-					return result{body: body}
+					body["message"] = "只读查询发现目标教室时段存在占用，请改选空闲时段。"
+					return result{body: body, code: 1}
 				}
 			}
 		}
@@ -357,7 +377,12 @@ func addLibraryBooking(group *cobra.Command, commands *registry) {
 	requiredString(book, "start", "开始时间 HH:MM", &req.Start)
 	requiredString(book, "end", "结束时间 HH:MM", &req.End)
 	book.Flags().StringVar(&req.Title, "title", "", "预约主题")
+	var checkLive bool
+	var confirmToken, timetableFile string
 	book.Flags().BoolVar(&req.Confirm, "confirm", false, "确认提交单次预约")
+	book.Flags().BoolVar(&checkLive, "check-live", false, "预演时通过浏览器实时核验时段可用性（最多 15 秒）")
+	book.Flags().StringVar(&confirmToken, "confirm-token", "", "预演返回的确认令牌，用于防止参数漂移")
+	book.Flags().StringVar(&timetableFile, "timetable-file", "", "本地课表 JSON 路径，用于检测预约与上课时间冲突")
 	session.bind(book, "图书馆预约")
 	book.PreRunE = func(cmd *cobra.Command, args []string) error {
 		normalizeBookingRequest(&req)
@@ -377,7 +402,16 @@ func addLibraryBooking(group *cobra.Command, commands *registry) {
 	}
 	commands.add(group, book, "browser_session", "book_resource", func(cmd *cobra.Command, _ []string) (result, error) {
 		if !req.Confirm {
-			return libraryDryRun(cmd, req, session), nil
+			var res result
+			if checkLive {
+				res = libraryDryRun(cmd, req, session)
+			} else {
+				res = bookingPreview(req, "离线预演完成（未触发浏览器）；如需实时核验余量请加 --check-live。")
+			}
+			return attachTimetableConflicts(res, timetableFile, req), nil
+		}
+		if bad, ok := verifyConfirmToken(req, confirmToken); !ok {
+			return bad, nil
 		}
 		return submitBooking(cmd, req, session)
 	})
@@ -389,7 +423,9 @@ func addBookingCancel(group *cobra.Command, commands *registry, service string, 
 	var req bookingRequest
 	req.Service, req.Action = service, "cancel"
 	requiredString(cmd, "id", "预约 ID", &req.ID)
+	var confirmToken string
 	cmd.Flags().BoolVar(&req.Confirm, "confirm", false, "确认单次取消预约")
+	cmd.Flags().StringVar(&confirmToken, "confirm-token", "", "预演返回的确认令牌")
 	session.bind(cmd, "预约取消")
 	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
 		normalizeBookingRequest(&req)
@@ -408,6 +444,9 @@ func addBookingCancel(group *cobra.Command, commands *registry, service string, 
 		if !req.Confirm {
 			return bookingPreview(req), nil
 		}
+		if bad, ok := verifyConfirmToken(req, confirmToken); !ok {
+			return bad, nil
+		}
 		return submitBooking(cmd, req, session)
 	})
 }
@@ -421,7 +460,12 @@ func addSportsBooking(group *cobra.Command, commands *registry) {
 	requiredString(cmd, "date", "日期 YYYY-MM-DD", &req.Date)
 	requiredString(cmd, "start", "开始时间 HH:MM", &req.Start)
 	requiredString(cmd, "end", "结束时间 HH:MM", &req.End)
+	var checkLive bool
+	var confirmToken, timetableFile string
 	cmd.Flags().BoolVar(&req.Confirm, "confirm", false, "确认提交单次预约")
+	cmd.Flags().BoolVar(&checkLive, "check-live", false, "预演时通过浏览器实时核验时段可用性（最多 15 秒）")
+	cmd.Flags().StringVar(&confirmToken, "confirm-token", "", "预演返回的确认令牌")
+	cmd.Flags().StringVar(&timetableFile, "timetable-file", "", "本地课表 JSON 路径，用于检测上课时间冲突")
 	session.bind(cmd, "体育场馆预约")
 	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
 		normalizeBookingRequest(&req)
@@ -441,7 +485,16 @@ func addSportsBooking(group *cobra.Command, commands *registry) {
 	}
 	commands.add(group, cmd, "browser_session", "book_resource", func(cmd *cobra.Command, _ []string) (result, error) {
 		if !req.Confirm {
-			return sportsDryRun(cmd, req, session), nil
+			var res result
+			if checkLive {
+				res = sportsDryRun(cmd, req, session)
+			} else {
+				res = bookingPreview(req, "离线预演完成（未触发浏览器）；如需实时核验场馆请加 --check-live。")
+			}
+			return attachTimetableConflicts(res, timetableFile, req), nil
+		}
+		if bad, ok := verifyConfirmToken(req, confirmToken); !ok {
+			return bad, nil
 		}
 		return submitBooking(cmd, req, session)
 	})
@@ -542,7 +595,12 @@ func addClassroomBooking(group *cobra.Command, commands *registry) {
 	requiredString(book, "start", "开始时间 HH:MM", &req.Start)
 	requiredString(book, "end", "结束时间 HH:MM", &req.End)
 	requiredString(book, "reason", "借用事由", &req.Reason)
+	var checkLive bool
+	var confirmToken, timetableFile string
 	book.Flags().BoolVar(&req.Confirm, "confirm", false, "确认预填借用申请")
+	book.Flags().BoolVar(&checkLive, "check-live", false, "预演时通过浏览器实时核验占用（最多 15 秒）")
+	book.Flags().StringVar(&confirmToken, "confirm-token", "", "预演返回的确认令牌")
+	book.Flags().StringVar(&timetableFile, "timetable-file", "", "本地课表 JSON 路径")
 	book.PreRunE = func(_ *cobra.Command, _ []string) error {
 		normalizeBookingRequest(&req)
 		if err := requiredBookingFields(req, "campus", "building", "room", "date", "start", "end", "reason"); err != nil {
@@ -563,10 +621,16 @@ func addClassroomBooking(group *cobra.Command, commands *registry) {
 		preview := bookingPreview(req, "请按校内流程提交教室借用申请并等待审批。")
 		body := preview.body.(object)
 		if req.Confirm {
+			if bad, ok := verifyConfirmToken(req, confirmToken); !ok {
+				return bad, nil
+			}
 			body["state"], body["dry_run"], body["message"] = "booking_unverified", false, "教室借用需通过校内审批流程，CLI 不会代替审批提交。"
 			return result{body: body, code: 1}, nil
 		}
-		return libraryClassroomDryRun(cmd, req, preview), nil
+		if checkLive {
+			return attachTimetableConflicts(libraryClassroomDryRun(cmd, req, preview), timetableFile, req), nil
+		}
+		return attachTimetableConflicts(preview, timetableFile, req), nil
 	})
 }
 
@@ -575,7 +639,11 @@ func addActivityBooking(group *cobra.Command, commands *registry) {
 	var req bookingRequest
 	req.Service, req.Action = bookingServiceActivities, "book"
 	requiredString(cmd, "id", "活动 ID", &req.ID)
+	var checkLive bool
+	var confirmToken string
 	cmd.Flags().BoolVar(&req.Confirm, "confirm", false, "确认单次报名")
+	cmd.Flags().BoolVar(&checkLive, "check-live", false, "预演时通过浏览器实时核验活动列表（最多 15 秒）")
+	cmd.Flags().StringVar(&confirmToken, "confirm-token", "", "预演返回的确认令牌")
 	var session sessionFlags
 	session.bind(cmd, "第二课堂报名")
 	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
@@ -593,7 +661,13 @@ func addActivityBooking(group *cobra.Command, commands *registry) {
 	}
 	commands.add(group, cmd, "browser_session", "book_resource", func(cmd *cobra.Command, _ []string) (result, error) {
 		if !req.Confirm {
-			return activityDryRun(cmd, req, session), nil
+			if checkLive {
+				return activityDryRun(cmd, req, session), nil
+			}
+			return bookingPreview(req, "离线预演完成（未触发浏览器）；如需实时核验活动请加 --check-live。"), nil
+		}
+		if bad, ok := verifyConfirmToken(req, confirmToken); !ok {
+			return bad, nil
 		}
 		return submitBooking(cmd, req, session)
 	})

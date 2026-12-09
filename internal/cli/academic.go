@@ -160,6 +160,11 @@ func addAcademic(root *cobra.Command, commands *registry) {
 	examsLevel := bindAcademicLevel(exams)
 	commands.add(group, exams, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		lvl := *examsLevel
+		if lvl == "auto" {
+			if cached := readCachedStudentLevel(); cached != "" {
+				lvl = cached
+			}
+		}
 		input := examsSession.input(cmd)
 		input["kind"], input["level"] = "exams", lvl
 		script := campusBrowser + readAcademicScript
@@ -181,6 +186,7 @@ func addAcademic(root *cobra.Command, commands *registry) {
 				return result{}, err
 			}
 			lvl = "grad"
+			writeCachedStudentLevel("grad")
 		}
 		if lvl != "grad" && !undergradReplySafe(reply) {
 			return result{body: object{"state": "exams_unverified"}, code: 1}, nil
@@ -196,6 +202,7 @@ func addAcademic(root *cobra.Command, commands *registry) {
 			if err != nil {
 				return result{body: object{"state": "exams_unverified"}, code: 1}, nil
 			}
+			writeCachedStudentLevel("undergrad")
 			if newSpace {
 				finishLookup(cmd.Context(), reply)
 			}
@@ -253,6 +260,11 @@ func addAcademic(root *cobra.Command, commands *registry) {
 	}
 	commands.add(group, timetable, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		lvl := *timetableLevel
+		if lvl == "auto" {
+			if cached := readCachedStudentLevel(); cached != "" {
+				lvl = cached
+			}
+		}
 		input := timetableSession.input(cmd)
 		input["kind"], input["level"], input["term"], input["week"] = "timetable", lvl, term, week
 		script := campusBrowser + readAcademicScript
@@ -274,6 +286,7 @@ func addAcademic(root *cobra.Command, commands *registry) {
 				return result{}, err
 			}
 			lvl = "grad"
+			writeCachedStudentLevel("grad")
 		}
 		if lvl != "grad" && !undergradReplySafe(reply) {
 			return result{body: object{"state": "timetable_unverified"}, code: 1}, nil

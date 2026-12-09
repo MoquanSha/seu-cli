@@ -100,3 +100,27 @@ func TestDarwinChromeCandidates(t *testing.T) {
 		}
 	}
 }
+
+func TestStudentLevelProfileCache(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "profile.json")
+	t.Setenv("SEU_CLI_PROFILE_FILE", p)
+	if got := readCachedStudentLevel(); got != "" {
+		t.Fatalf("expected empty before write, got %q", got)
+	}
+	writeCachedStudentLevel("undergrad")
+	if got := readCachedStudentLevel(); got != "undergrad" {
+		t.Fatalf("expected undergrad, got %q", got)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil || strings.Contains(string(raw), "cookie") || strings.Contains(string(raw), "password") {
+		t.Fatalf("unexpected profile file: %q, %v", raw, err)
+	}
+}
+
+func TestChromeRunnerIsNodeHostedAndBlocksAssets(t *testing.T) {
+	for _, want := range []string{"AsyncFunction", "Page.navigate", "Page.loadEventFired", "Network.setBlockedURLs", "detached: true", "child.unref()"} {
+		if !strings.Contains(chromeRunner, want) {
+			t.Errorf("chrome_runner.mjs missing host-CDP capability %q", want)
+		}
+	}
+}

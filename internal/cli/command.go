@@ -198,6 +198,10 @@ func flagSchema(flag *pflag.Flag) object {
 	case "int":
 		parameter["type"] = "integer"
 		defaultValue, _ = strconv.Atoi(flag.DefValue)
+	case "stringSlice", "stringArray":
+		parameter["type"] = "array"
+		parameter["items"] = object{"type": "string"}
+		defaultValue = []string{}
 	}
 	if flag.Name == "space" {
 		defaultValue = nil

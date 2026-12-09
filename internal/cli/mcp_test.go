@@ -86,13 +86,14 @@ func TestMCPRunNoTrailingStdoutOnEOF(t *testing.T) {
 	}
 }
 
-func TestMCPSinglePositionalAndDestructiveHints(t *testing.T) {
+func TestMCPGroupedDefaultModeAndPayloadBudget(t *testing.T) {
 	cmd := newRoot()
 	req := strings.Join([]string{
-		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
-		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"seu_catalog\",\"arguments\":{\"keyword\":\"课表\"}}}",
-		"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"seu_campus_map\",\"arguments\":{\"keyword\":\"桃园\"}}}",
-		"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"seu_campus_guide\",\"arguments\":{\"keyword\":\"网信\"}}}",
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"seu_campus","arguments":{"action":"map","params":{"keyword":"桃园"}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seu_discover","arguments":{"action":"catalog","keyword":"课表"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"seu_campus","arguments":{"action":"guide","params":{"keyword":"网信"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"seu_discover","arguments":{"action":"schema","params":{"command":["nonexistent"]}}}}`,
 	}, "\n") + "\n"
 	var stdout, stderr strings.Builder
 	cmd.SetArgs([]string{"mcp"})
@@ -101,6 +102,59 @@ func TestMCPSinglePositionalAndDestructiveHints(t *testing.T) {
 	cmd.SetErr(&stderr)
 	if err := cmd.ExecuteContext(context.Background()); err != nil {
 		t.Fatalf("execute mcp: %v (stderr=%q)", err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("expected 5 responses, got %d: %q", len(lines), stdout.String())
+	}
+	if len(lines[0]) > 6500 {
+		t.Fatalf("grouped tools/list exceeded 6500 bytes: got %d bytes", len(lines[0]))
+	}
+	t.Logf("grouped tools/list bytes: %d", len(lines[0]))
+	var listResp map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &listResp); err != nil {
+		t.Fatal(err)
+	}
+	tools := listResp["result"].(map[string]any)["tools"].([]any)
+	if len(tools) != 9 {
+		t.Fatalf("expected 9 grouped tools, got %d", len(tools))
+	}
+	for idx, wantSubstr := range []string{"桃园", "课表", "网信"} {
+		var resp map[string]any
+		if err := json.Unmarshal([]byte(lines[idx+1]), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if resp["error"] != nil {
+			t.Fatalf("line %d rpc error: %v", idx+1, resp["error"])
+		}
+		text := resp["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+		if !strings.Contains(text, wantSubstr) {
+			t.Fatalf("line %d missing %q in %s", idx+1, wantSubstr, text)
+		}
+	}
+	var errResp map[string]any
+	_ = json.Unmarshal([]byte(lines[4]), &errResp)
+	errText := errResp["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(errText, `"recovery"`) {
+		t.Fatalf("expected structured recovery hint on non-ok state: %s", errText)
+	}
+}
+
+func TestMCPSinglePositionalAndDestructiveHintsFlatMode(t *testing.T) {
+	cmd := newRoot()
+	req := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"seu_catalog","arguments":{"keyword":"课表"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seu_campus_map","arguments":{"keyword":"桃园"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"seu_campus_guide","arguments":{"keyword":"网信"}}}`,
+	}, "\n") + "\n"
+	var stdout, stderr strings.Builder
+	cmd.SetArgs([]string{"mcp", "--flat"})
+	cmd.SetIn(strings.NewReader(req))
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("execute mcp --flat: %v (stderr=%q)", err, stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
 	if len(lines) != 4 {
@@ -116,6 +170,19 @@ func TestMCPSinglePositionalAndDestructiveHints(t *testing.T) {
 		tool := raw.(map[string]any)
 		ann := tool["annotations"].(map[string]any)
 		hints[tool["name"].(string)] = ann["destructiveHint"].(bool)
+		props := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		if _, hasSpace := props["space"]; hasSpace {
+			t.Errorf("tool %s should strip plumbing arg space", tool["name"])
+		}
+		if _, hasResume := props["resume"]; hasResume {
+			t.Errorf("tool %s should strip plumbing arg resume", tool["name"])
+		}
+		if tool["name"] == "seu_notices_fetch" {
+			src := props["source"].(map[string]any)
+			if src["type"] != "array" {
+				t.Errorf("seu_notices_fetch source should be array, got %v", src)
+			}
+		}
 	}
 	for _, wantTrue := range []string{"seu_library_book", "seu_library_cancel", "seu_sports_book", "seu_sports_cancel", "seu_logout"} {
 		if !hints[wantTrue] {

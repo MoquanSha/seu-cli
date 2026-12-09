@@ -63,6 +63,9 @@ func addCampusInfo(root *cobra.Command, commands *registry) {
 		return validAcademicYear(year)
 	}
 	commands.add(group, calendar, "none", "read", func(cmd *cobra.Command, _ []string) (result, error) {
+		if callBrowserHook == nil || campusCalendarBaseURL != defaultCampusCalendarOrigin {
+			return fetchCampusCalendarHTTP(cmd.Context(), year), nil
+		}
 		reply, err := callBrowser(cmd.Context(), campusBrowser+readCampusInfo,
 			object{"year": year}, 90*time.Second)
 		if err != nil {

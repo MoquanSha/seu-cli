@@ -51,7 +51,7 @@ func TestBookingDryRunRunsOnlyReadonlyPreflight(t *testing.T) {
 	record := filepath.Join(dir, "browser-input")
 	installBrowserHook(t, stubSpec{Kind: "browser", RecordFile: record, Append: true, Default: stubRule{Reply: `{"state":"rooms_unverified"}`}})
 	t.Setenv("PATH", dir)
-	code, output, stderr := invoke("library", "book", "--campus", "九龙湖校区", "--area", "研修间", "--room", "101", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00")
+	code, output, stderr := invoke("library", "book", "--campus", "九龙湖校区", "--area", "研修间", "--room", "101", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00", "--check-live")
 	if code != 0 || stderr != "" {
 		t.Fatalf("status %d, output %q, stderr %q", code, output, stderr)
 	}
@@ -95,12 +95,9 @@ func TestBookingEveryNewCommandDefaultsToDryRun(t *testing.T) {
 			t.Fatalf("%v was not a dry run: %v", args, data)
 		}
 	}
-	input, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(input), `"request"`) {
-		t.Fatalf("dry-run passed a booking request to browser.js: %q", input)
+	if _, err := os.Stat(record); err == nil {
+		input, _ := os.ReadFile(record)
+		t.Fatalf("offline dry-run should not invoke browser at all: %q", input)
 	}
 }
 
@@ -187,3 +184,35 @@ func TestBookingStaticGuardAndReadonlyFiles(t *testing.T) {
 }
 
 func mustBookingJSON(value any) []byte { encoded, _ := json.Marshal(value); return encoded }
+
+func TestBookingHardeningConflictLoginCancelTimetableAndToken(t *testing.T) {
+	cancelData := readResult(t, 0, "library", "cancel", "--id", "R-9")
+	if cancelData["state"] != "dry_run_ready" || cancelData["message"] != "请加 --confirm 确认取消预约" {
+		t.Fatalf("unexpected cancel preview: %v", cancelData)
+	}
+	tok, _ := cancelData["confirm_token"].(string)
+	if len(tok) != 12 {
+		t.Fatalf("expected 12-char confirm_token, got %q", tok)
+	}
+
+	mismatch := readResult(t, 1, "library", "cancel", "--id", "R-9", "--confirm", "--confirm-token", "000000000000")
+	if mismatch["state"] != "confirm_token_mismatch" {
+		t.Fatalf("expected confirm_token_mismatch, got %v", mismatch)
+	}
+
+	installBrowserHook(t, stubSpec{Kind: "browser", Default: stubRule{Reply: `{"state":"login_required","space":5}`}})
+	loginReq := readResult(t, 1, "library", "book", "--campus", "九龙湖", "--area", "A", "--room", "101", "--date", "2026-12-10", "--start", "09:00", "--end", "10:00", "--check-live")
+	if loginReq["state"] != "login_required" {
+		t.Fatalf("expected honest login_required, got %v", loginReq)
+	}
+
+	ttFile := filepath.Join(t.TempDir(), "tt.json")
+	if err := os.WriteFile(ttFile, []byte(`{"courses":[{"course_name":"模拟高等数学","location":"教一-101","weekday":4,"start_section":1,"end_section":2}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	withTT := readResult(t, 0, "library", "book", "--campus", "九龙湖", "--area", "A", "--room", "101", "--date", "2026-12-10", "--start", "09:00", "--end", "10:00", "--timetable-file", ttFile)
+	conflicts, ok := withTT["timetable_conflicts"].([]any)
+	if !ok || len(conflicts) != 1 {
+		t.Fatalf("expected 1 timetable conflict, got %v", withTT)
+	}
+}

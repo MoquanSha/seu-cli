@@ -21,7 +21,19 @@ function withGateway(value) {
   if (value.reason !== undefined && value.reason !== null && !signonReasons.includes(value.reason)) return value;
   return { ...value, reason: "vpn_gateway", hint: gatewayHint };
 }
-const emit = value => console.log("SEU_CLI_RESULT " + JSON.stringify(withGateway(value)));
+let activeNewSpaceTask = null;
+const emit = value => {
+  let out = withGateway(value);
+  if (out && typeof out === "object" && out.state === "ok" && out.new_space === true && typeof input === "object" && input && input.auto_finish && activeNewSpaceTask) {
+    const t = activeNewSpaceTask;
+    activeNewSpaceTask = null;
+    if (typeof t.finish === "function") {
+      globalThis.__seuAutoFinishPromise = Promise.resolve().then(() => t.finish()).catch(() => {});
+    }
+    out = { ...out, new_space: false };
+  }
+  console.log("SEU_CLI_RESULT " + JSON.stringify(out));
+};
 // 单点登录自动跳转的三个时限。缺省值就是历史行为；需要放宽（慢网、慢机器）时，
 // 由调用方在 input.signon 里按项覆盖，例如 input.signon = { settle: 5000 }。
 const signOnDefaults = { timeout: 15000, settle: 3000, poll: 100 };
@@ -100,6 +112,7 @@ async function lookupTask(name, missingState) {
     : decision.action === "takeover" ? await takeOverTaskSpace(decision.space)
     : decision.action === "claim" ? await claimTaskSpace(decision.space)
     : await taskSpace(decision.space);
+  if (decision.newSpace) activeNewSpaceTask = task;
   announce(task, decision.newSpace);
   return { task, newSpace: decision.newSpace };
 }
