@@ -106,6 +106,7 @@ async function handBack(task) {
 // 钥匙串凭据只在本机读取：security 的参数里只有条目名，口令只进内存。
 // input.security 只为测试替换可执行文件，正式调用走 PATH 里的 security。
 function readKeychain(service) {
+  if (input.security) return readMacCredential(service);
   if (process.platform === "win32") return readWindowsCredential(service);
   if (process.platform === "linux") return readLinuxCredential(service);
   return readMacCredential(service);
@@ -144,9 +145,9 @@ using System; using System.Runtime.InteropServices;
 public class SeuCredential { [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct CREDENTIAL { public UInt32 Flags; public UInt32 Type; public IntPtr TargetName; public IntPtr Comment; public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten; public UInt32 CredentialBlobSize; public IntPtr CredentialBlob; public UInt32 Persist; public UInt32 AttributeCount; public IntPtr Attributes; public IntPtr TargetAlias; public IntPtr UserName; }
 [DllImport("Advapi32.dll", EntryPoint="CredReadW", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool CredRead(string target, UInt32 type, UInt32 flags, out IntPtr credential);
 [DllImport("Advapi32.dll")] public static extern void CredFree(IntPtr credential); }
-'@; $ptr=[IntPtr]::Zero; if(-not [SeuCredential]::CredRead($args[0],1,0,[ref]$ptr)){ $code=[Runtime.InteropServices.Marshal]::GetLastWin32Error(); if($code -eq 1168){exit 1168}; exit 1 }; try { $c=[Runtime.InteropServices.Marshal]::PtrToStructure($ptr,[type][SeuCredential+CREDENTIAL]); $u=[Runtime.InteropServices.Marshal]::PtrToStringUni($c.UserName); $bytes=New-Object byte[] $c.CredentialBlobSize; if($bytes.Length){[Runtime.InteropServices.Marshal]::Copy($c.CredentialBlob,$bytes,0,$bytes.Length)}; $p=[Text.Encoding]::Unicode.GetString($bytes).TrimEnd([char]0); if(-not $p){$p=[Text.Encoding]::UTF8.GetString($bytes).TrimEnd([char]0)}; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($u+[char]10+$p)) } finally { [SeuCredential]::CredFree($ptr) }`;
+'@; $ptr=[IntPtr]::Zero; if(-not [SeuCredential]::CredRead($env:SEU_CRED_TARGET,1,0,[ref]$ptr)){ $code=[Runtime.InteropServices.Marshal]::GetLastWin32Error(); if($code -eq 1168){exit 1168}; exit 1 }; try { $c=[Runtime.InteropServices.Marshal]::PtrToStructure($ptr,[type][SeuCredential+CREDENTIAL]); $u=[Runtime.InteropServices.Marshal]::PtrToStringUni($c.UserName); $bytes=New-Object byte[] $c.CredentialBlobSize; if($bytes.Length){[Runtime.InteropServices.Marshal]::Copy($c.CredentialBlob,$bytes,0,$bytes.Length)}; $p=[Text.Encoding]::Unicode.GetString($bytes).TrimEnd([char]0); if(-not $p){$p=[Text.Encoding]::UTF8.GetString($bytes).TrimEnd([char]0)}; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($u+[char]10+$p)) } finally { [SeuCredential]::CredFree($ptr) }`;
   try {
-    const encoded = childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script, service], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const encoded = childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, SEU_CRED_TARGET: service } }).trim();
     const [account, password] = Buffer.from(encoded, "base64").toString("utf8").split("\n");
     if (!account) return { state: "credential_unreadable", reason: "account_missing" };
     if (!password) return { state: "credential_unreadable", reason: "password_empty" };

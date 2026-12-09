@@ -173,6 +173,17 @@ func currentHomeDir() (string, error) {
 }
 
 func callBrowser(ctx context.Context, script string, input object, timeout time.Duration) (browserReply, error) {
+	backend, err := resolveBrowserBackend()
+	if err != nil {
+		return nil, err
+	}
+	if backend == "chrome" {
+		return callChromeBrowser(ctx, script, input, timeout)
+	}
+	return callEgoBrowser(ctx, script, input, timeout)
+}
+
+func callEgoBrowser(ctx context.Context, script string, input object, timeout time.Duration) (browserReply, error) {
 	path, err := browserExecutable()
 	if err != nil {
 		return nil, err

@@ -24,12 +24,20 @@ no_space 表示没有可复用的任务空间；它不新建空间、不接管�
 退出码 0 表示诊断已完成，包括已确定依赖缺失的情况。退出码 1 表示诊断未完成。`,
 		Args: cobra.NoArgs,
 	}, "none", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		return doctor(cmd.Context(), browserExecutable, campusExecutable, campusSession), nil
+		return doctorWithBackend(cmd.Context(), browserExecutable, campusExecutable, campusSession), nil
 	})
 }
 
 // session 是可选的校园会话探针：传 nil 就不查，查不到也不影响诊断是否完成。
 func doctor(ctx context.Context, findBrowser, findCampus func() (string, error), session func(context.Context) object) result {
+	return doctorReport(ctx, findBrowser, findCampus, session, nil)
+}
+
+func doctorWithBackend(ctx context.Context, findBrowser, findCampus func() (string, error), session func(context.Context) object) result {
+	return doctorReport(ctx, findBrowser, findCampus, session, browserBackendReport())
+}
+
+func doctorReport(ctx context.Context, findBrowser, findCampus func() (string, error), session func(context.Context) object, backend object) result {
 	browser := "discoverable"
 	if _, err := findBrowser(); err != nil {
 		browser = "not_found"
@@ -48,6 +56,9 @@ func doctor(ctx context.Context, findBrowser, findCampus func() (string, error),
 		"state":       state,
 		"ego_browser": object{"state": browser},
 		"seu_campus":  object{"state": campus},
+	}
+	if backend != nil {
+		body["browser_backend"] = backend
 	}
 	if session != nil {
 		// 只读：不新建任务空间、不接管空间、不登录；浏览器不在就明说没查。
