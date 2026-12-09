@@ -454,18 +454,32 @@ func TestCampusShuttle(t *testing.T) {
 
 func TestCampusSchema(t *testing.T) {
 	group := readResult(t, 0, "schema", "campus")
-	paths := []string{}
+	wantAuth := map[string]string{
+		"calendar": "none",
+		"chargers": "none",
+		"dorm":     "none",
+		"guide":    "none",
+		"map":      "none",
+		"messages": "local_client",
+		"schedule": "local_client",
+		"shuttle":  "none",
+	}
+	seen := map[string]bool{}
 	for _, entry := range group["commands"].([]any) {
 		spec := object(entry.(map[string]any))
 		path := spec["command"].([]any)
-		if len(path) != 2 || path[0] != "campus" ||
-			spec["authentication"] != "none" || spec["effect"] != "read" {
+		if len(path) != 2 || path[0] != "campus" || spec["effect"] != "read" {
 			t.Fatalf("unexpected schema entry: %v", spec)
 		}
-		paths = append(paths, path[1].(string))
+		name := path[1].(string)
+		expectedAuth, ok := wantAuth[name]
+		if !ok || spec["authentication"] != expectedAuth {
+			t.Fatalf("unexpected schema entry: %v", spec)
+		}
+		seen[name] = true
 	}
-	if len(paths) != 2 || paths[0] != "calendar" || paths[1] != "shuttle" {
-		t.Fatalf("unexpected commands: %v", paths)
+	if len(seen) != len(wantAuth) {
+		t.Fatalf("unexpected commands: %v", seen)
 	}
 	calendar := readResult(t, 0, "schema", "campus", "calendar")
 	flags := map[string]object{}
