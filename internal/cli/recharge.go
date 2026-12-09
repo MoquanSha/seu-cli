@@ -68,7 +68,7 @@ func rechargeAmount(raw, flag string, maximum float64) (string, float64, error) 
 	if maximum > 0 && parsed > maximum {
 		return "", 0, fmt.Errorf("%s 超过单笔充值限额 %d 元。", flag, int(maximum))
 	}
-	if math.Round(parsed*100) != parsed*100 {
+	if math.Round(parsed*100)/100 != parsed {
 		return "", 0, fmt.Errorf("%s 最多两位小数。", flag)
 	}
 	return strconv.FormatFloat(parsed, 'f', 2, 64), parsed, nil
@@ -209,5 +209,32 @@ func addRecharge(root *cobra.Command, commands *registry) {
 			"recharge_entry":     rechargeEntry,
 			"payment_note":       rechargePaymentNote,
 		}}, nil
+	})
+
+	guide := &cobra.Command{Use: "guide", Short: "查看手机端校园卡充值步骤和公开入口", Args: cobra.NoArgs}
+	var guideAmount, formattedAmount string
+	guide.Flags().StringVar(&guideAmount, "amount", "", "计划充值金额（元）")
+	guide.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("amount") {
+			var err error
+			formattedAmount, _, err = rechargeAmount(guideAmount, "--amount", rechargeMaxAmount)
+			return err
+		}
+		return nil
+	}
+	commands.add(group, guide, "none", "read", func(_ *cobra.Command, _ []string) (result, error) {
+		body := object{
+			"state": "ok", "mode": "directory", "recharge_entry": rechargeEntry,
+			"steps": []string{
+				"在手机上打开慧新E校，或在手机浏览器访问下方校园卡公开首页，按提示登录。",
+				"进入校园卡充值，输入金额，核对本人校园卡和金额。",
+				"选择微信支付，在手机上按提示确认，并回到校园卡页面核对交易记录。",
+			},
+			"ascii_card": "+-- SEU CAMPUS CARD --+\n| Mobile recharge     |\n+---------------------+\n" + rechargeEntry,
+		}
+		if formattedAmount != "" {
+			body["amount_yuan"] = formattedAmount
+		}
+		return result{body: body}, nil
 	})
 }

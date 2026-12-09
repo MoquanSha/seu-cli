@@ -80,6 +80,21 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 
 ---
 
+### 三校区地图与校园生活
+
+| 想做的事 | 命令示例 |
+| --- | --- |
+| 找楼、食堂或充电棚 | `seu-cli campus map 老图` 或 `seu-cli campus map --near 桃园 --category dining --limit 3` |
+| 估算两点间通行时间 | `seu-cli campus map --near 纪忠楼 --to 李文正图书馆`，按直线距离估算步行和骑行时间，附导航链接 |
+| 看附近充电点及空位 | `seu-cli campus chargers --near 桃园`。配置 `SEU_CLI_CHARGER_API` 后可加 `--alert-min 2` 检查实时空位 |
+| 查服务电话、AED、快递、校园热点 | `seu-cli campus guide --section contacts`、`seu-cli campus guide --section hot` |
+| 查住宿办事路径、手机充值 | `seu-cli campus dorm`、`seu-cli recharge guide --amount 20` |
+| 读本科教务、导出日历 | `seu-cli academic timetable --level undergrad`、`seu-cli export timetable-ics`。跑操体测、素质讲座、奖勤助贷分别见 `academic pe`、`academic suzhi-lectures`、`academic aid` |
+| 读数智东南消息和日程 | `seu-cli campus messages --course-only`、`seu-cli campus schedule` |
+| 准备预约、连接 Agent | 查询教室、研修间、场馆或活动后预览预约，核对并确认后再用 `--confirm`。MCP 客户端可通过标准输入输出启动 `seu-cli mcp` |
+
+未配置实时源时，充电命令返回 `mode: directory_only`。实时空位在「云游东南微信小程序 / 数智东南 → 充电桩」查看。宿舍电费请按学生公寓指引到官方页面查询。
+
 ## 给 AI Agent 的一键 Prompt
 
 仓库内置可直接挂载的 Agent Skill（[`skill/seu-cli/SKILL.md`](skill/seu-cli/SKILL.md)），也可以把下面这段直接发给 Claude Code / Codex 等带终端权限的 Agent（把最后一行换成你的需求）：

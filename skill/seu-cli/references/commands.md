@@ -103,3 +103,18 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 ## 导出
 
 本 CLI 不提供文件导出。需要日历或表格时，用 `notices` / `grades` / `academic timetable` 返回的 JSON 自行生成，并说明是自行拼装的。
+
+## 三校区导航与生活
+
+| 用户问题 | 命令（省略 `seu-cli`） | 结果的使用方式 |
+| --- | --- | --- |
+| 老图在哪里、最近的食堂 | `campus map 老图 --campus 四牌楼` 或 `campus map --near 桃园 --category dining --limit 3` | 名称和别名匹配后按目录坐标导航 |
+| 从教学楼到图书馆 | `campus map --near 纪忠楼 --to 李文正图书馆` | 直线距离和步行、骑行时间估计 |
+| 哪里能充电 | `campus chargers --campus 九龙湖 --near 桃园 --limit 3` | 离线模式 `directory_only`。实时接口用 `--endpoint URL` 或 `SEU_CLI_CHARGER_API`，`--alert-min N` 在 `live` 模式检查空位 |
+| 常用电话、AED、快递 | `campus guide [关键词] --section contacts|aed|express` | 读取本地指引 |
+| SEU Wiki 条目、热点 | `campus guide [关键词] --section wiki`、`campus guide --section hot` 或 `campus guide 关键词 --live` | 匿名只读检索。测试可覆盖 `SEU_CLI_WIKI_BASE` |
+| 住宿、电费、充值 | `campus dorm`、`recharge guide --amount 20` | 在官方手机入口核对账务和支付 |
+| 本科教务 | `academic timetable|exams|grades --level undergrad`、`academic pe`、`academic suzhi-lectures`、`academic aid` | 课表 JSON 可交给 `export timetable-ics` |
+| 数智东南消息及日程 | `campus messages --course-only --limit 5`、`campus schedule` | 根据用户问题筛选 |
+| 预约 | `classrooms find/book`、`sports book/cancel`、`library rooms book/cancel`、`activities book` | 先 `schema` 查参数，预览并取得确认后才用 `--confirm` |
+| 跨平台认证及 Agent | `login --auto`、`mcp` | 支持系统凭据库和 Chrome/Edge CDP 后端，MCP 使用标准输入输出 |

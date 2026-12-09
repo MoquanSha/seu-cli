@@ -52,7 +52,9 @@
     "entry": "数智东南 → 工作台 → 学位进度查询",
     "evidence": "entry_seen",
     "read": "提供学位申请进度和毕业申请进度的官方入口及硕博学位申请流程。个人进度结果待验证。",
-    "commands": ["seu-cli academic degree-progress"],
+    "commands": [
+      "seu-cli academic degree-progress"
+    ],
     "confirmation": "学位或毕业申请由学生及有权审批人员按流程确认。",
     "source": "https://seugs.seu.edu.cn/2023/0421/c28879a442527/page.htm"
   },
@@ -82,7 +84,9 @@
     "entry": "信息门户 → 应用中心 → 研究生证明打印",
     "evidence": "cli_read",
     "read": "可读取当前研究生账号在类型选择弹窗看到的证明类型。实际签章与下载权限由业务页确定。",
-    "commands": ["seu-cli academic certificate-types"],
+    "commands": [
+      "seu-cli academic certificate-types"
+    ],
     "prepare": "可先整理所需证明类型和使用目的。",
     "confirmation": "由本人选择用途并下载或打印。",
     "source": "https://i.seu.edu.cn/"
@@ -103,7 +107,9 @@
     "entry": "信息门户 → 应用中心 → 素养讲座",
     "evidence": "cli_read",
     "read": "可查研究生院与教务处公开发布的讲座公告，按公告发布日期筛选。账号的报名和出勤记录待验证。",
-    "commands": ["seu-cli academic lectures"],
+    "commands": [
+      "seu-cli academic lectures"
+    ],
     "confirmation": "报名和参加由本人决定。",
     "source": "https://seugs.seu.edu.cn/29941/list.htm"
   },
@@ -249,7 +255,9 @@
     "entry": "数智东南 → 工作台 → 校盲评阅书",
     "evidence": "entry_seen",
     "read": "提供评阅结果查询和盖章版评阅书领取指引。研究生院说明评审结果全部返回后可查看，个人可领状态待验证。",
-    "commands": ["seu-cli academic blind-review"],
+    "commands": [
+      "seu-cli academic blind-review"
+    ],
     "confirmation": "由论文作者核对并领取本人评阅书。",
     "source": "https://seugs.seu.edu.cn/2025/0624/c28877a534176/page.htm"
   },
@@ -494,5 +502,107 @@
       "seu-cli evaluation"
     ],
     "source": "https://pjxt.seu.edu.cn/pjfwapp/sys/wspjyyapp/*default/index.do"
+  },
+  {
+    "area": "academic",
+    "name": "跑操体测",
+    "entry": "数智东南 → 跑操体测",
+    "evidence": "cli_read",
+    "read": "查询跑操、体测入口及账号可用状态。",
+    "commands": [
+      "seu-cli academic pe"
+    ]
+  },
+  {
+    "area": "academic",
+    "name": "素质讲座",
+    "entry": "数智东南 → 素质讲座",
+    "evidence": "cli_read",
+    "read": "查看本科素质讲座入口及公开公告。",
+    "commands": [
+      "seu-cli academic suzhi-lectures"
+    ]
+  },
+  {
+    "area": "finance",
+    "name": "我的奖勤助贷",
+    "entry": "数智东南 → 我的奖勤助贷",
+    "evidence": "cli_read",
+    "read": "查看本科奖勤助贷入口与查询指引。",
+    "commands": [
+      "seu-cli academic aid"
+    ]
+  },
+  {
+    "area": "administration",
+    "name": "数智东南消息/日程",
+    "entry": "数智东南客户端 → 消息 / 日程",
+    "evidence": "cli_read",
+    "read": "通过客户端可访问性界面查询当前账号可见的消息、通知与日程。",
+    "commands": [
+      "seu-cli campus messages",
+      "seu-cli campus schedule"
+    ]
+  },
+  {
+    "area": "administration",
+    "name": "校园地图",
+    "entry": "云游东南微信小程序",
+    "evidence": "cli_read",
+    "read": "按校区、类别和别名检索三校区地标，估算距离与用时。",
+    "commands": [
+      "seu-cli campus map"
+    ]
+  },
+  {
+    "area": "administration",
+    "name": "校内充电桩",
+    "entry": "云游东南微信小程序 / 数智东南 → 充电桩",
+    "evidence": "cli_read",
+    "read": "查找附近充电棚，配置实时来源后可查询空桩与提醒阈值。",
+    "commands": [
+      "seu-cli campus chargers"
+    ]
+  },
+  {
+    "area": "administration",
+    "name": "生活指南",
+    "entry": "校内服务指引 / SEU Wiki",
+    "evidence": "cli_read",
+    "read": "检索常用电话、AED 和快递指引，查询 SEU Wiki 条目与热点。",
+    "commands": [
+      "seu-cli campus guide"
+    ]
+  },
+  {
+    "area": "administration",
+    "name": "学生公寓",
+    "entry": "数智东南 → 学生公寓",
+    "evidence": "cli_read",
+    "read": "提供宿舍电费、住宿管理和归寝入口指引。",
+    "commands": [
+      "seu-cli campus dorm"
+    ]
+  },
+  {
+    "area": "administration",
+    "name": "预约系统",
+    "entry": "数智东南 → 预约系统",
+    "evidence": "cli_read",
+    "read": "查找空闲教室和研修间，使用对应预约子命令预览操作。",
+    "commands": [
+      "seu-cli classrooms find",
+      "seu-cli library rooms"
+    ]
+  },
+  {
+    "area": "administration",
+    "name": "MCP Server",
+    "entry": "本机 → seu-cli mcp",
+    "evidence": "cli_read",
+    "read": "通过标准输入输出向 Agent 提供已启用的工具。",
+    "commands": [
+      "seu-cli mcp"
+    ]
   }
 ]

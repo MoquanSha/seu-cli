@@ -7,7 +7,7 @@ import (
 )
 
 func TestCatalog(t *testing.T) {
-	want := map[string]int{"academic": 18, "library": 11, "administration": 8, "identity": 6, "finance": 5}
+	want := map[string]int{"academic": 20, "library": 11, "administration": 15, "identity": 6, "finance": 6}
 	got := map[string]int{}
 	names := map[string]bool{}
 	var entries []catalogService
@@ -23,8 +23,12 @@ func TestCatalog(t *testing.T) {
 		for _, command := range entry.Commands {
 			path := strings.Fields(strings.TrimPrefix(command, "seu-cli "))
 			spec := readResult(t, 0, append([]string{"schema"}, path...)...)
-			if spec["effect"] != "read" {
-				t.Fatalf("catalog command %q should be read-only", command)
+			wantEffect := "read"
+			if command == "seu-cli mcp" {
+				wantEffect = "serve_mcp"
+			}
+			if spec["effect"] != wantEffect {
+				t.Fatalf("catalog command %q effect = %v, want %s", command, spec["effect"], wantEffect)
 			}
 		}
 	}

@@ -82,12 +82,22 @@ func TestRechargeSchema(t *testing.T) {
 	for _, entry := range group["commands"].([]any) {
 		spec := object(entry.(map[string]any))
 		path := spec["command"].([]any)
-		if len(path) != 2 || path[0] != "recharge" || spec["authentication"] != "browser_session" {
+		if len(path) != 2 || path[0] != "recharge" {
 			t.Fatalf("unexpected schema entry: %v", spec)
+		}
+		wantAuth := "browser_session"
+		if path[1] == "guide" {
+			wantAuth = "none"
+			if spec["effect"] != "read" {
+				t.Fatalf("unexpected guide effect: %v", spec)
+			}
+		}
+		if spec["authentication"] != wantAuth {
+			t.Fatalf("unexpected authentication: %v", spec)
 		}
 		paths = append(paths, path[1].(string))
 	}
-	if len(paths) != 3 || paths[0] != "status" || paths[1] != "open" || paths[2] != "alert" {
+	if len(paths) != 4 || paths[0] != "status" || paths[1] != "open" || paths[2] != "alert" || paths[3] != "guide" {
 		t.Fatalf("unexpected commands: %v", paths)
 	}
 	if effect := readResult(t, 0, "schema", "recharge", "status")["effect"]; effect != "read" {
@@ -139,6 +149,24 @@ func TestRechargeOpenRejectsBadArguments(t *testing.T) {
 		if code, output, _ := invoke(args...); code != 2 || output != "" {
 			t.Fatalf("%v: want usage error, got status %d and stdout %q", args, code, output)
 		}
+	}
+}
+
+func TestRechargeGuideShowsSafeStaticEntry(t *testing.T) {
+	body := readResult(t, 0, "recharge", "guide", "--amount", "1.13")
+	if body["recharge_entry"] != rechargeEntry || body["amount_yuan"] != "1.13" || !strings.Contains(body["ascii_card"].(string), rechargeEntry) {
+		t.Fatalf("unexpected mobile guide: %v", body)
+	}
+	for _, marker := range rechargeForbiddenMarkers {
+		if strings.Contains(strings.ToLower(string(mustJSON(t, body))), strings.ToLower(marker)) {
+			t.Fatalf("guide contains forbidden marker %q", marker)
+		}
+	}
+	if _, present := readResult(t, 0, "recharge", "guide")["amount_yuan"]; present {
+		t.Fatal("guide without amount must omit amount_yuan")
+	}
+	if code, _, _ := invoke("recharge", "guide", "--amount", "1.234"); code != 2 {
+		t.Fatalf("invalid amount returned status %d", code)
 	}
 }
 

@@ -31,8 +31,8 @@ var integrations = []integration{
 	{"报修咨询服务", repairPortal, []string{"seu-cli repair schema", "seu-cli repair draft", "seu-cli repair open", "seu-cli repair prepare", "seu-cli repair history", "seu-cli repair detail"}, "查询本人报修记录，可准备表单，由本人提交。"},
 	{"信息门户应用中心", portalHomeURL, []string{"seu-cli portal apps"}, "查询门户当前可见的一批应用。"},
 	{"待办中心", "https://todo.seu.edu.cn/h5/pages/my/TodoList", []string{"seu-cli portal tasks", "seu-cli portal application"}, "查询本人待办和申请列表及可核验的申请进度。"},
-	{"课表", portalHomeURL, []string{"seu-cli academic timetable"}, "查询本人当前学期研究生课表。"},
-	{"考试信息", portalHomeURL, []string{"seu-cli academic exams"}, "查询本人当前学期研究生考试安排。"},
+	{"课表", portalHomeURL, []string{"seu-cli academic timetable"}, "查询本科或研究生课表。"},
+	{"考试信息", portalHomeURL, []string{"seu-cli academic exams"}, "查询本科或研究生考试安排。"},
 	{"图书借阅", "https://libopac.seu.edu.cn/opac/search_adv.php", []string{"seu-cli library loans"}, "查询本人当前在借记录。"},
 	{"研修间预约", "https://libic.seu.edu.cn/", []string{"seu-cli library rooms"}, "查询区域、房间占用和空闲时段。"},
 	{"东大校历", "https://jwc.seu.edu.cn/xl/list.htm", []string{"seu-cli campus calendar"}, "查询教务处公开校历及附件。"},
@@ -45,6 +45,16 @@ var integrations = []integration{
 	{"校盲评阅书", blindReviewGuideURL, []string{"seu-cli academic blind-review"}, "提供研究生院发布的查询和领取方式。"},
 	{"研究生证明", portalHomeURL, []string{"seu-cli academic certificate-types"}, "查询当前研究生账号在官方页面可选的证明类型。"},
 	{"素养讲座", "https://seugs.seu.edu.cn/29941/list.htm", []string{"seu-cli academic lectures"}, "查询教务处和研究生院公开讲座公告，按发布日期筛选。"},
+	{"跑操体测", "", []string{"seu-cli academic pe"}, "查询跑操、体测入口及账号可用状态。"},
+	{"素质讲座", "", []string{"seu-cli academic suzhi-lectures"}, "查看本科素质讲座入口及公开公告。"},
+	{"我的奖勤助贷", "", []string{"seu-cli academic aid"}, "查看本科奖勤助贷入口与查询指引。"},
+	{"数智东南消息/日程", "", []string{"seu-cli campus messages", "seu-cli campus schedule"}, "通过客户端可访问性界面查询当前账号可见的消息、通知与日程。"},
+	{"校园地图", "", []string{"seu-cli campus map"}, "按校区、类别和别名检索三校区地标，估算距离与用时。"},
+	{"校内充电桩", "", []string{"seu-cli campus chargers"}, "查找附近充电棚，配置实时来源后可查询空桩与提醒阈值。"},
+	{"生活指南", "", []string{"seu-cli campus guide"}, "检索常用电话、AED 和快递指引，查询 SEU Wiki 条目与热点。"},
+	{"学生公寓", "", []string{"seu-cli campus dorm"}, "提供宿舍电费、住宿管理和归寝入口指引。"},
+	{"预约系统", "", []string{"seu-cli classrooms find", "seu-cli library rooms"}, "查找空闲教室和研修间，使用对应预约子命令预览操作。"},
+	{"MCP Server", "", []string{"seu-cli mcp"}, "通过标准输入输出向 Agent 提供已启用的工具。"},
 }
 
 type workbenchApp struct {

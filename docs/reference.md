@@ -326,3 +326,42 @@ npm run pack:release
 
 - [YunfanGoForIt/seu-cli](https://github.com/YunfanGoForIt/seu-cli) — 面向东南大学校园服务（课表、成绩、考试）的 Agent-Friendly CLI，采用复用已登录 eHall 会话的 Cookie `fetch` 与浏览器 `bridge` 双后端方案。
 - [SEU Wiki](https://seu.wiki)（[IF-Link-Tech-Team/seu-wiki-v2](https://github.com/IF-Link-Tech-Team/seu-wiki-v2)）— 东南大学校园信息聚合站与东大生存手册，由 IF.Link 社区维护，提供信源采集、AI 摘要、经验社区以及 RSS / 公开 API / MCP / `llms.txt` 开放接口。
+
+## 三校区与校园生活
+
+```bash
+# 查别名，筛选最近的设施，或估算路程
+seu-cli campus map 老图 --campus 四牌楼
+seu-cli campus map --near 桃园 --category dining --limit 3
+seu-cli campus map --near 纪忠楼 --to 李文正图书馆
+
+# 离线充电棚目录；设置 SEU_CLI_CHARGER_API 后可检查空位阈值
+seu-cli campus chargers --campus 九龙湖 --near 桃园 --limit 3
+seu-cli campus chargers --alert-min 2
+seu-cli campus guide --section contacts
+seu-cli campus guide --section aed
+seu-cli campus guide 快递 --section express
+seu-cli campus guide 转专业 --live
+seu-cli campus guide --section hot
+seu-cli campus dorm
+seu-cli recharge guide --amount 20
+```
+
+`campus map [关键词]` 支持 `--campus`（九龙湖、四牌楼、丁家桥）、`--category`、`--near`、`--to` 和 `--limit`。类别包括 `teaching`、`library`、`dining`、`dorm`、`sports`、`medical`、`gate`、`shuttle_stop`、`service` 和 `charger`。目录支持名称和别名搜索。路线基于两个目录坐标的球面直线距离，按每分钟步行 75 米、骑行 220 米估算，用导航链接核对实际道路。
+
+`campus chargers` 支持 `--campus`、`--near`、`--limit`、`--endpoint URL` 和 `--alert-min N`。默认返回目录（`mode: directory_only`），现场空位请在「云游东南微信小程序 / 数智东南 → 充电桩」查看。实时地址优先取 `--endpoint`，其次取 `SEU_CLI_CHARGER_API`。只在 `mode: live` 时使用实时源报告的 `available`、`total` 与 `utilization`。`--alert-min` 根据可用数是否达到阈值生成推荐，定时任务应同时检查模式与 `alert_triggered`。
+
+`campus guide [关键词]` 默认查本地服务指引。`--section contacts|aed|express` 分别筛选电话、急救点位指引和快递信息。`--section wiki`、`--section hot` 或关键词加 `--live` 请求 SEU Wiki 公开条目或热点。可用 `SEU_CLI_WIKI_BASE` 指定兼容接口的根地址。`campus dorm` 提供官方学生公寓入口、电费查询及归寝办事路径。`recharge guide [--amount 元]` 显示手机操作步骤、文字卡片和公开首页，金额供本人核对。[校园卡公开首页](https://vcard-app.seu.edu.cn/plat/shouyeUser)
+
+## 本科教务、预约与 Agent 接入
+
+| 用途 | 命令或设置 |
+| --- | --- |
+| 课表、考试、成绩 | `academic timetable`、`academic exams`、`academic grades`，可指定 `--level undergrad`、`grad` 或 `auto` |
+| 课表日历 | 将课表 JSON 作为 `export timetable-ics --input timetable.json --output timetable.ics --term-start YYYY-MM-DD` 的输入，学期首日应与教学校历相符 |
+| 本科工作台 | `academic pe`、`academic suzhi-lectures`、`academic aid` 分别对应跑操体测、素质讲座、我的奖勤助贷 |
+| 数智东南 | `campus messages` 支持 `--filter`、`--course-only`、`--notices-only` 与 `--limit`。`campus schedule` 读取日程 |
+| 预约预览 | `classrooms find` 查询资源，`classrooms book`、`library rooms book/cancel`、`sports book/cancel`、`activities book` 先预览。核对资源、时段与费用，并取得用户的明确确认后才加 `--confirm` |
+| 浏览器 | `SEU_CLI_BROWSER_BACKEND=auto|ego|chrome` 选择后端。Chrome/Edge 通过 CDP（浏览器调试协议）驱动，可用 `SEU_CLI_CHROME_PATH` 指定程序路径，`SEU_CLI_PROFILE_DIR` 指定配置目录 |
+| 自动登录 | `login --auto` 使用操作系统凭据库。macOS 用钥匙串，Windows 用凭据管理器，Linux 用 `secret-tool`。验证码交回本人处理 |
+| MCP Server | 将 MCP（模型上下文协议）客户端的启动程序设为 `seu-cli`、参数设为 `["mcp"]`，通过标准输入输出连接 |

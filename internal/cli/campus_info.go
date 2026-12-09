@@ -48,6 +48,10 @@ func addCampusInfo(root *cobra.Command, commands *registry) {
 	}
 	root.AddCommand(group)
 	addCampusMessages(group, commands)
+	addCampusMap(group, commands)
+	addCampusChargers(group, commands)
+	addCampusGuide(group, commands)
+	addCampusDorm(group, commands)
 
 	calendar := &cobra.Command{Use: "calendar", Short: "查询教务处公开校历及其附件", Args: cobra.NoArgs}
 	var year string
