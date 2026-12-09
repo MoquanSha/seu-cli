@@ -1,0 +1,189 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBookingCommandSchemas(t *testing.T) {
+	cases := []struct {
+		args   []string
+		effect string
+		want   map[string]string
+	}{
+		{[]string{"library", "book"}, "book_resource", map[string]string{"campus": "string", "area": "string", "room": "string", "date": "string", "start": "string", "end": "string", "confirm": "boolean", "space": "integer", "resume": "boolean"}},
+		{[]string{"library", "cancel"}, "cancel_booking", map[string]string{"id": "string", "confirm": "boolean", "space": "integer", "resume": "boolean"}},
+		{[]string{"sports", "book"}, "book_resource", map[string]string{"resource": "string", "date": "string", "start": "string", "end": "string", "confirm": "boolean"}},
+		{[]string{"sports", "cancel"}, "cancel_booking", map[string]string{"id": "string", "confirm": "boolean"}},
+		{[]string{"classrooms", "find"}, "read", map[string]string{"campus": "string", "socket": "boolean", "seats": "integer", "limit": "integer"}},
+		{[]string{"classrooms", "book"}, "book_resource", map[string]string{"campus": "string", "building": "string", "room": "string", "reason": "string", "confirm": "boolean"}},
+		{[]string{"activities", "book"}, "book_resource", map[string]string{"id": "string", "confirm": "boolean", "space": "integer", "resume": "boolean"}},
+	}
+	for _, test := range cases {
+		t.Run(strings.Join(test.args, "/"), func(t *testing.T) {
+			schema := readResult(t, 0, append([]string{"schema"}, test.args...)...)
+			if schema["effect"] != test.effect || schema["authentication"] != "browser_session" {
+				t.Fatalf("metadata: %v", schema)
+			}
+			flags := map[string]object{}
+			for _, raw := range schema["parameters"].([]any) {
+				parameter := object(raw.(map[string]any))
+				flags[parameter["name"].(string)] = parameter
+			}
+			for name, kind := range test.want {
+				if flags[name]["type"] != kind {
+					t.Errorf("--%s schema = %v, want %s", name, flags[name], kind)
+				}
+			}
+			if flags["space"] != nil && flags["space"]["default"] != nil {
+				t.Errorf("space default must be null: %v", flags["space"])
+			}
+		})
+	}
+}
+
+func TestBookingDryRunRunsOnlyReadonlyPreflight(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, "browser-input")
+	installStub(t, dir, "ego-browser", stubSpec{Kind: "browser", RecordFile: record, Append: true, Default: stubRule{Reply: `{"state":"rooms_unverified"}`}})
+	t.Setenv("PATH", dir)
+	code, output, stderr := invoke("library", "book", "--campus", "九龙湖校区", "--area", "研修间", "--room", "101", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00")
+	if code != 0 || stderr != "" {
+		t.Fatalf("status %d, output %q, stderr %q", code, output, stderr)
+	}
+	input, err := os.ReadFile(record)
+	if err != nil || strings.Contains(string(input), `"request"`) {
+		t.Fatalf("dry-run reached booking.js input: %q, %v", input, err)
+	}
+	data := readResult(t, 0, "library", "book", "--campus", "九龙湖校区", "--area", "研修间", "--room", "101", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00")
+	if data["state"] != "dry_run_ready" || data["dry_run"] != true || data["message"] != "请加 --confirm 确认提交预约" {
+		t.Fatal(data)
+	}
+	preview := object(data["booking_preview"].(map[string]any))
+	if preview["service"] != bookingServiceLibrary || preview["action"] != "book" || preview["dry_run"] != true {
+		t.Fatal(preview)
+	}
+}
+
+func TestBookingEveryNewCommandDefaultsToDryRun(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, "browser-input")
+	installStub(t, dir, "ego-browser", stubSpec{Kind: "browser", RecordFile: record, Append: true, Default: stubRule{Reply: `{"state":"browser_error"}`}})
+	t.Setenv("PATH", dir)
+	cases := [][]string{
+		{"library", "book", "--campus", "甲", "--area", "乙", "--room", "101", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00"},
+		{"library", "cancel", "--id", "R-1"},
+		{"sports", "book", "--resource", "馆1", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00"},
+		{"sports", "cancel", "--id", "R-2"},
+		{"classrooms", "book", "--campus", "甲", "--building", "乙", "--room", "101", "--date", "2026-12-09", "--start", "09:00", "--end", "10:00", "--reason", "自习"},
+		{"activities", "book", "--id", "A-1"},
+	}
+	for _, args := range cases {
+		code, output, stderr := invoke(args...)
+		if code != 0 || stderr != "" {
+			t.Fatalf("%v returned %d, %q", args, code, stderr)
+		}
+		var data object
+		if err := json.Unmarshal([]byte(output), &data); err != nil {
+			t.Fatalf("%v returned invalid JSON: %q", args, output)
+		}
+		if data["state"] != "dry_run_ready" || data["dry_run"] != true {
+			t.Fatalf("%v was not a dry run: %v", args, data)
+		}
+	}
+	input, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(input), `"request"`) {
+		t.Fatalf("dry-run passed a booking request to browser.js: %q", input)
+	}
+}
+
+func TestBookingConfirmFailsClosedAndSanitizes(t *testing.T) {
+	stubClassroomsBrowser(t, `{"state":"booked","cookie":"session=secret","phone":"13800138000"}`)
+	data := readResult(t, 1, "activities", "book", "--id", "A-12", "--confirm")
+	if data["state"] != "booking_unverified" {
+		t.Fatal(data)
+	}
+	encoded := strings.ToLower(strings.TrimSpace(string(mustBookingJSON(data))))
+	for _, secret := range []string{"cookie", "session=secret", "13800138000"} {
+		if strings.Contains(encoded, secret) {
+			t.Fatalf("sensitive field leaked: %s", encoded)
+		}
+	}
+}
+
+func TestBookingUsageValidation(t *testing.T) {
+	cases := [][]string{
+		{"library", "book", "--campus", "甲", "--area", "乙", "--room", "101", "--date", "2026-02-30", "--start", "09:00", "--end", "10:00"},
+		{"sports", "book", "--resource", "场地", "--date", "2026-12-09", "--start", "9:00", "--end", "10:00"},
+		{"sports", "book", "--resource", "场地", "--date", "2026-12-09", "--start", "10:00", "--end", "09:00"},
+		{"activities", "book"},
+		{"library", "cancel", "--id", "secret ticket=abc"},
+	}
+	for _, args := range cases {
+		code, output, _ := invoke(args...)
+		if code != 2 || output != "" {
+			t.Errorf("args %v returned %d and %q", args, code, output)
+		}
+	}
+}
+
+func TestBookingFilterFreeClassrooms(t *testing.T) {
+	rows := []object{
+		{"classroom_code": "B2", "classroom_name": "Beta 201", "building_name": "Beta", "seats": "80", "outlets": float64(1), "occupancy": []object{{"start": "10:00", "end": "11:00"}}},
+		{"classroom_code": "A1", "classroom_name": "Alpha 101", "building_name": "Alpha", "seats": "60", "outlets": float64(2), "occupancy": []object{{"start": "08:00", "end": "09:00"}}},
+		{"classroom_code": "A2", "classroom_name": "Alpha 102", "building_name": "Alpha", "seats": "80", "outlets": float64(0), "occupancy": []object{}},
+		{"classroom_code": "A3", "classroom_name": "Alpha 103", "building_name": "Alpha", "seats": "70", "outlets": float64(1), "occupancy": []object{}},
+	}
+	got := filterFreeClassrooms(rows, "09:00", "10:00", 60, false, 0)
+	if len(got) != 4 || got[0]["classroom_code"] != "A1" || got[1]["classroom_code"] != "A3" || got[2]["classroom_code"] != "A2" || got[3]["classroom_code"] != "B2" {
+		t.Fatalf("boundary-touch and sort: %v", got)
+	}
+	if len(filterFreeClassrooms(rows, "09:30", "10:30", 0, false, 0)) != 3 {
+		t.Fatal("partial overlap was not excluded")
+	}
+	filtered := filterFreeClassrooms(rows, "09:00", "10:00", 70, true, 1)
+	if len(filtered) != 1 || filtered[0]["classroom_code"] != "A3" {
+		t.Fatalf("seat/socket/limit: %v", filtered)
+	}
+	if len(filterFreeClassrooms(rows, "10:00", "09:00", 0, false, 0)) != 0 {
+		t.Fatal("invalid window accepted")
+	}
+}
+
+func TestBookingStaticGuardAndReadonlyFiles(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("browser", "booking.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(source)
+	for _, forbidden := range []string{"setInterval", "setTimeout", "while (", "for (;;)"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("booking.js contains polling marker %q", forbidden)
+		}
+	}
+	for _, forbidden := range []string{"cookie", "ticket", "phone", "手机号", "身份证"} {
+		if strings.Contains(strings.ToLower(text), strings.ToLower(forbidden)) {
+			t.Fatalf("booking.js mentions sensitive field %q", forbidden)
+		}
+	}
+	for _, name := range []string{"library.js", "sports.js", "classrooms.js", "activities.js"} {
+		command := exec.Command("git", "diff", "--", "browser", name)
+		command.Dir = "."
+		statusBytes, err := command.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(string(statusBytes)) != "" {
+			t.Fatalf("read-only script modified: %s", name)
+		}
+	}
+}
+
+func mustBookingJSON(value any) []byte { encoded, _ := json.Marshal(value); return encoded }

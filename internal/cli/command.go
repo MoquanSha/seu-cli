@@ -126,6 +126,7 @@ func newRoot() *cobra.Command {
 	addActivities(root, &commands)
 	addEvaluation(root, &commands)
 	addNotices(root, &commands)
+	addBooking(root, &commands)
 	return root
 }
 
