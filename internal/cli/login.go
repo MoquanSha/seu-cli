@@ -64,18 +64,14 @@ func addLogin(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "打开统一认证登录页，由用户自己完成登录",
-		Long: `打开统一认证登录页，由用户自己完成登录。
-不带 --auto 时不填任何字段、不提交任何表单：新建或复用一个任务空间，停在登录页后把空间交回用户。
-带 --auto 时用 macOS 钥匙串里的凭据自动登录：口令只在页面里填写，不写标准输出、不进命令行参数、不进日志。
-state 为 ok 表示已有可用会话；login_pending 表示等待用户登录；space_unavailable 表示指定的空间不可用；
-browser_timeout 表示超时。只有 ok 的退出码是 0。`,
-		Args: cobra.NoArgs,
+		Long:  `Manual login opens the campus sign-in page. With --auto, credentials are read from macOS Keychain, Windows Credential Manager, or Linux secret-tool. On Windows, use cmdkey /generic:seu-sso /user:<campus-id> /pass to store a credential. Passwords are only entered into the page and never written to stdout, process arguments, or logs.`,
+		Args:  cobra.NoArgs,
 	}
 	var session sessionFlags
 	session.bind(cmd, "统一认证登录")
 	var auto bool
 	var service string
-	cmd.Flags().BoolVar(&auto, "auto", false, "用 macOS 钥匙串里的凭据自动登录")
+	cmd.Flags().BoolVar(&auto, "auto", false, "Automatically sign in using local credentials")
 	cmd.Flags().StringVar(&service, "service", keychainService(), "钥匙串条目名，仅 --auto 使用")
 	preRun := cmd.PreRunE
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {

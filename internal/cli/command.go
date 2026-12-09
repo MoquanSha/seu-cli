@@ -104,6 +104,7 @@ func newRoot() *cobra.Command {
 	}, positional("command", "命令路径，例如 repair prepare", "*", []string{}))
 
 	addDoctor(root, &commands)
+	addMCP(root, &commands)
 	addLogin(root, &commands)
 	addSession(root, &commands)
 	addLogout(root, &commands)

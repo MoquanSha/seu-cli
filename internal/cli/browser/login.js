@@ -106,6 +106,12 @@ async function handBack(task) {
 // 钥匙串凭据只在本机读取：security 的参数里只有条目名，口令只进内存。
 // input.security 只为测试替换可执行文件，正式调用走 PATH 里的 security。
 function readKeychain(service) {
+  if (process.platform === "win32") return readWindowsCredential(service);
+  if (process.platform === "linux") return readLinuxCredential(service);
+  return readMacCredential(service);
+}
+
+function readMacCredential(service) {
   const security = input.security || "security";
   const read = args => childProcess.execFileSync(security, ["find-generic-password", "-s", service, ...args], {
     encoding: "utf8",
@@ -128,7 +134,49 @@ function readKeychain(service) {
   }
   if (!account) return { state: "credential_unreadable", reason: "account_missing" };
   if (!password) return { state: "credential_unreadable", reason: "password_empty" };
+  secrets.push(password);
   return { account, password };
+}
+
+function readWindowsCredential(service) {
+  const script = String.raw`$ErrorActionPreference='Stop'; Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public class SeuCredential { [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct CREDENTIAL { public UInt32 Flags; public UInt32 Type; public IntPtr TargetName; public IntPtr Comment; public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten; public UInt32 CredentialBlobSize; public IntPtr CredentialBlob; public UInt32 Persist; public UInt32 AttributeCount; public IntPtr Attributes; public IntPtr TargetAlias; public IntPtr UserName; }
+[DllImport("Advapi32.dll", EntryPoint="CredReadW", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool CredRead(string target, UInt32 type, UInt32 flags, out IntPtr credential);
+[DllImport("Advapi32.dll")] public static extern void CredFree(IntPtr credential); }
+'@; $ptr=[IntPtr]::Zero; if(-not [SeuCredential]::CredRead($args[0],1,0,[ref]$ptr)){ $code=[Runtime.InteropServices.Marshal]::GetLastWin32Error(); if($code -eq 1168){exit 1168}; exit 1 }; try { $c=[Runtime.InteropServices.Marshal]::PtrToStructure($ptr,[type][SeuCredential+CREDENTIAL]); $u=[Runtime.InteropServices.Marshal]::PtrToStringUni($c.UserName); $bytes=New-Object byte[] $c.CredentialBlobSize; if($bytes.Length){[Runtime.InteropServices.Marshal]::Copy($c.CredentialBlob,$bytes,0,$bytes.Length)}; $p=[Text.Encoding]::Unicode.GetString($bytes).TrimEnd([char]0); if(-not $p){$p=[Text.Encoding]::UTF8.GetString($bytes).TrimEnd([char]0)}; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($u+[char]10+$p)) } finally { [SeuCredential]::CredFree($ptr) }`;
+  try {
+    const encoded = childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script, service], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const [account, password] = Buffer.from(encoded, "base64").toString("utf8").split("\n");
+    if (!account) return { state: "credential_unreadable", reason: "account_missing" };
+    if (!password) return { state: "credential_unreadable", reason: "password_empty" };
+    secrets.push(password);
+    return { account, password };
+  } catch (error) {
+    if (error?.code === "ENOENT") return { state: "credential_unreadable", reason: "keychain_tool_missing" };
+    if (error?.status === 1168) return { state: "credential_missing" };
+    return { state: "credential_unreadable", reason: "keychain_unavailable" };
+  }
+}
+
+function readLinuxCredential(service) {
+  try {
+    const password = childProcess.execFileSync("secret-tool", ["lookup", "service", service], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).replace(/[\r\n]+$/, "");
+    let account = "";
+    try {
+      const attributes = childProcess.execFileSync("secret-tool", ["search", "service", service], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      account = /(?:username|account):\s*(.+)/i.exec(attributes)?.[1]?.trim() ?? "";
+    } catch {}
+    if (!account && password.includes("\n")) { const lines = password.split(/\r?\n/); account = lines.shift(); secrets.push(lines.join("\n")); return { account, password: lines.join("\n") }; }
+    secrets.push(password);
+    if (!account) return { state: "credential_unreadable", reason: "account_missing" };
+    if (!password) return { state: "credential_unreadable", reason: "password_empty" };
+    return { account, password };
+  } catch (error) {
+    if (error?.code === "ENOENT") return { state: "credential_unreadable", reason: "keychain_tool_missing" };
+    if (error?.status === 1) return { state: "credential_missing" };
+    return { state: "credential_unreadable", reason: "keychain_unavailable" };
+  }
 }
 
 // 登录空间：指定 --space 时必须是本命令自己的空间；新建或复用都只碰自己拥有的空间。
