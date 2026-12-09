@@ -76,7 +76,7 @@ func TestLoginSchema(t *testing.T) {
 		flags          map[string]string
 	}{
 		{path: "login", authentication: "none", effect: "start_browser_session",
-			flags: map[string]string{"auto": "boolean", "service": "string", "space": "integer", "resume": "boolean"}},
+			flags: map[string]string{"auto": "boolean", "service": "string", "space": "integer", "resume": "boolean", "wait": "boolean"}},
 		{path: "session", authentication: "none", effect: "read",
 			flags: map[string]string{"space": "integer"}},
 		{path: "logout", authentication: "none", effect: "end_browser_session",

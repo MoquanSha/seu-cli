@@ -1,6 +1,6 @@
 ---
 name: seu-cli
-description: "用本机 seu-cli 只读查询东南大学校园服务：校园卡余额与消费、网费、报修进度、研究生课表/考试/成绩、图书借阅与研修间、财务缴费与报销、教室占用、体育场馆、第二课堂、评教、公开通知与讲座。命令输出 JSON，不提交任何业务表单。当用户问校园卡、网费、报修、课表、考试、成绩、图书馆、缴费、报销、空教室、场馆、讲座或校园通知时使用。"
+description: "用本机 seu-cli 查询东南大学校园服务与安全预演预约：校园卡余额与消费、网费、报修、本科/研究生课表/考试/成绩与 ICS 导出、图书研修间、财务报销、空教室推荐、体育场馆、第二课堂、评教、三校区地图与充电桩、生活指南、今日简报、桌面消息与公开通知。默认只读与离线预演，显式 --confirm 才触达预约提交。"
 ---
 
 # 东南大学校园服务（seu-cli）
@@ -79,3 +79,11 @@ description: "用本机 seu-cli 只读查询东南大学校园服务：校园卡
 - 本科课表、考试和成绩支持 `--level undergrad`。用 `academic timetable-ics` 生成日历文件。跑操体测、素质讲座、奖勤助贷分别走 `academic pe`、`academic suzhi-lectures`、`academic aid`。
 - 数智东南个人消息走 `campus messages`，日程走 `campus schedule`，只汇报完成任务所需内容。
 - 预约先查资源、运行预约或取消预览并展示对象、时段及费用。仅在用户确认匹配的操作后加 `--confirm`。MCP（模型上下文协议）客户端以标准输入输出启动 `seu-cli mcp`。
+
+
+## 今日简报、偏好与 MCP
+
+- 一站式简报：`seu-cli today --offline`（<300ms）或 `seu-cli today`；输出格式支持 `--format auto|human|json|compact`（非 TTY 默认纯 JSON）。
+- 偏好与凭据：`seu-cli config get` / `seu-cli config set` 管理本地非敏感偏好；`seu-cli auth setup --check` 检测本机凭据。
+- 校历免浏览器：`seu-cli campus calendar` 默认纯 HTTP 直抓；预约命令默认离线预演（加 `--check-live` 实时核验，加 `--confirm` 才确认提交）。
+- MCP 服务：`seu-cli mcp` 默认提供 9 个域分组工具（可用 `seu-cli mcp --flat` 切换全量平铺模式）。

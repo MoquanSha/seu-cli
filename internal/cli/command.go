@@ -61,7 +61,13 @@ func (commands *registry) add(parent, cmd *cobra.Command, auth, effect string, o
 			reply = result{body: object{"state": "error", "message": err.Error()}, code: 1}
 		}
 		if !reply.silent {
-			if err := writeJSON(cmd.OutOrStdout(), reply.body); err != nil {
+			fmtFlag := cmd.Root().PersistentFlags().Lookup("format")
+			fmtVal, fmtChanged := "auto", false
+			if fmtFlag != nil {
+				fmtVal, fmtChanged = fmtFlag.Value.String(), fmtFlag.Changed
+			}
+			mode := resolveOutputFormat(fmtVal, fmtChanged, cmd.OutOrStdout())
+			if err := writeFormatted(cmd.OutOrStdout(), mode, reply.body); err != nil {
 				fmt.Fprintln(cmd.ErrOrStderr(), err)
 				return exitCode(1)
 			}
@@ -103,6 +109,14 @@ func newRoot() *cobra.Command {
 		RunE:          requireCommand,
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
+	var outputFormat string
+	root.PersistentFlags().StringVar(&outputFormat, "format", "auto", "输出格式：auto、human、json 或 compact")
+	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Root().PersistentFlags().Changed("format") {
+			return validateFormatFlag(outputFormat)
+		}
+		return nil
+	}
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 	var commands registry
 	commands.add(root, &cobra.Command{
@@ -138,6 +152,9 @@ func newRoot() *cobra.Command {
 	addEvaluation(root, &commands)
 	addNotices(root, &commands)
 	addBooking(root, &commands)
+	addToday(root, &commands)
+	addConfig(root, &commands)
+	addAuth(root, &commands)
 	return root
 }
 

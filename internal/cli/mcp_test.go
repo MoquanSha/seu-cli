@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -206,5 +207,30 @@ func TestMCPSinglePositionalAndDestructiveHintsFlatMode(t *testing.T) {
 		if !strings.Contains(text, wantSubstr) {
 			t.Fatalf("line %d expected %q in result text: %s", idx+1, wantSubstr, text)
 		}
+	}
+}
+
+func TestMCPBriefingTodayOffline(t *testing.T) {
+	t.Setenv("SEU_CLI_CONFIG", filepath.Join(t.TempDir(), "cfg.json"))
+	cmd := newRoot()
+	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"seu_briefing","arguments":{"action":"today","params":{"offline":true,"campus":"jlh","near":"桃园"}}}}` + "\n"
+	var stdout, stderr strings.Builder
+	cmd.SetArgs([]string{"mcp"})
+	cmd.SetIn(strings.NewReader(req))
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("execute mcp: %v (stderr=%q)", err, stderr.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout.String())), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["error"] != nil {
+		t.Fatalf("unexpected rpc error: %v", resp["error"])
+	}
+	txt := resp["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(txt, "九龙湖") || !strings.Contains(txt, "chargers") {
+		t.Fatalf("unexpected today briefing output: %s", txt)
 	}
 }

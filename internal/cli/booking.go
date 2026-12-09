@@ -76,7 +76,11 @@ func requiredBookingFields(req bookingRequest, fields ...string) error {
 }
 
 func validateBookingWindow(req *bookingRequest) error {
-	date, err := libraryDate(req.Date)
+	dateRaw := req.Date
+	if rel, err := resolveRelativeDate(dateRaw, shanghaiNow()); err == nil {
+		dateRaw = rel
+	}
+	date, err := libraryDate(dateRaw)
 	if err != nil {
 		return err
 	}

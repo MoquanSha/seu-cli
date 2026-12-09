@@ -87,7 +87,7 @@ seu-cli recharge alert --threshold 20            # 余额是否低于阈值，�
 | `recharge open` | `state: page_ready`、`page`、`method`、`method_label`、`amount`；页面已交给本人，不收空间 |
 | `recharge alert` | `state` 为 `ok` 或 `below_threshold`，附 `balance`、`threshold`、`recommended_method` 与下一步命令 |
 
-`scripts/seu-recharge-alert.sh` 包装了 `recharge alert`：低于阈值时发 macOS 通知并打印下一步命令；读不到余额（登录失效等）时以非零码退出，不会被当成「余额充足」。会话过期时会借用 `scripts/seu-auto.sh` 用钥匙串凭据自动登录后重试。
+`scripts/seu-recharge-alert.sh` 包装了 `recharge alert`：低于阈值时发 macOS 通知并打印下一步命令；读不到余额（登录失效等）时以非零码退出，不会被当成「余额充足」。会话过期时可直接运行 `seu-cli login --auto` 用本机凭据自动登录。
 
 **边界**：
 - **不创建订单、不扣款**：脚本不点「卡片充值」提交按钮，也不调建行的下单、圈存、订阅接口；测试里有守卫断言这些字符串一个都不出现。
@@ -365,3 +365,12 @@ seu-cli recharge guide --amount 20
 | 浏览器 | `SEU_CLI_BROWSER_BACKEND=auto|ego|chrome` 选择后端。Chrome/Edge 通过 CDP（浏览器调试协议）驱动，可用 `SEU_CLI_CHROME_PATH` 指定程序路径，`SEU_CLI_PROFILE_DIR` 指定配置目录 |
 | 自动登录 | `login --auto` 使用操作系统凭据库。macOS 用钥匙串，Windows 用凭据管理器，Linux 用 `secret-tool`。验证码交回本人处理 |
 | MCP Server | 将 MCP（模型上下文协议）客户端的启动程序设为 `seu-cli`、参数设为 `["mcp"]`，通过标准输入输出连接 |
+
+
+## 今日简报、本地偏好、凭据向导与输出格式
+
+- `seu-cli today [--offline] [--campus 校区] [--near 地标] [--date 日期]`：一站式汇总当日课表缓存、附近充电棚、本地通知与桌面端消息。
+- `seu-cli config init|get|set`：读写 `~/.seu-cli/config.json`（权限 `0600`，仅存非敏感偏好，拒绝保存凭据）。
+- `seu-cli auth setup [--check] [--service seu-sso]`：跨平台检测或配置自动登录凭据。
+- 全局 `--format auto|human|json|compact`：终端默认人类可读表格，管道/Agent 默认纯 JSON。
+- `seu-cli mcp [--flat]`：默认 9 个域分组工具（<=6.5KB），`--flat` 保留全量平铺工具。

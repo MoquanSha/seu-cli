@@ -21,6 +21,7 @@ var loginScript = campusBrowser + loginBrowser
 
 const (
 	loginSpaceName        = "东南大学统一认证登录"
+	sharedSessionSpaceName = "东南大学校园会话"
 	defaultKeychainEntry  = "seu-sso"
 	keychainServiceEnvVar = "SEU_KEYCHAIN_SERVICE"
 	loginTimeout          = 90 * time.Second
@@ -72,7 +73,9 @@ func addLogin(root *cobra.Command, commands *registry) {
 	session.bind(cmd, "统一认证登录")
 	var auto bool
 	var service string
+	var waitLogin bool
 	cmd.Flags().BoolVar(&auto, "auto", false, "Automatically sign in using local credentials")
+	cmd.Flags().BoolVar(&waitLogin, "wait", false, "交互终端下等待用户完成登录提示")
 	cmd.Flags().StringVar(&service, "service", keychainService(), "钥匙串条目名，仅 --auto 使用")
 	preRun := cmd.PreRunE
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
@@ -109,6 +112,9 @@ func addLogin(root *cobra.Command, commands *registry) {
 			timeout = autoLoginTimeout
 		} else {
 			input["action"] = "login"
+		}
+		if waitLogin {
+			emitTTYProgress(cmd.ErrOrStderr(), "正在打开校园统一认证页面，请在浏览器完成登录...")
 		}
 		reply, err := callBrowser(cmd.Context(), loginScript, input, timeout)
 		if err != nil {

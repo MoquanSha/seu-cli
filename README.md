@@ -63,11 +63,11 @@ install -Dm755 dist/seu-cli-linux-amd64 "$HOME/.local/bin/seu-cli"
 "$HOME/.local/bin/seu-cli" doctor
 ```
 
-Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`notices` 和 `repair draft` 均可在无桌面环境运行，无需 Node.js、Swift 或浏览器。`list --live`（`seu-campus`）与 `login --auto`（钥匙串自动登录）目前仅支持 macOS；网页类查询通过 `ego-browser` 运行，亦可用 `SEU_CLI_BROWSER` 指定可执行文件路径。
+Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`notices` 和 `repair draft` 均可在无桌面环境运行，无需 Node.js、Swift 或浏览器。`login --auto` 支持 macOS 钥匙串、Windows 凭据管理器与 Linux `secret-tool`（可用 `seu-cli auth setup` 配置）；网页类查询支持 `ego-browser` 与本地 Chrome/Edge CDP 自动发现（`SEU_CLI_BROWSER_BACKEND=auto|ego|chrome`）；数智东南桌面消息/日程支持 macOS 与 Windows UIA。
 
 ## 核心能力板块
 
-已接入 **20 项** 东南大学高频校园服务，所有业务命令统一输出结构化 JSON（退出码 `0` 成功 / `1` 业务未完成 / `2` 参数错误）：
+已接入 **30 项** 东南大学高频校园服务，所有业务命令统一输出结构化 JSON（退出码 `0` 成功 / `1` 业务未完成 / `2` 参数错误）：
 
 | 板块 | 高亮命令 | 做什么 |
 | --- | --- | --- |
@@ -91,7 +91,9 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 | 查住宿办事路径、手机充值 | `seu-cli campus dorm`、`seu-cli recharge guide --amount 20` |
 | 读本科教务、导出日历 | `seu-cli academic timetable --level undergrad`、`seu-cli academic timetable-ics`。跑操体测、素质讲座、奖勤助贷分别见 `academic pe`、`academic suzhi-lectures`、`academic aid` |
 | 读数智东南消息和日程 | `seu-cli campus messages --course-only`、`seu-cli campus schedule` |
-| 准备预约、连接 Agent | 查询教室、研修间、场馆或活动后预览预约，核对并确认后再用 `--confirm`。MCP 客户端可通过标准输入输出启动 `seu-cli mcp` |
+| 一站式今日简报 | `seu-cli today --offline` 或 `seu-cli today`（汇总课表、充电桩、通知与消息）；支持 `--format human|json|compact` |
+| 偏好配置与凭据向导 | `seu-cli config init --campus 九龙湖 --dorm 桃园`、`seu-cli auth setup --check` |
+| 准备预约、连接 Agent | 查询教室、研修间、场馆或活动后预览预约，核对并确认后再用 `--confirm`。MCP 客户端可通过标准输入输出启动 `seu-cli mcp`（默认 9 域分组工具省 ~87% 上下文，加 `--flat` 启用 67 工具平铺模式） |
 
 未配置实时源时，充电命令返回 `mode: directory_only`。实时空位在「云游东南微信小程序 / 数智东南 → 充电桩」查看。宿舍电费请按学生公寓指引到官方页面查询。
 

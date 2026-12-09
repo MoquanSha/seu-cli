@@ -118,3 +118,8 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 | 数智东南消息及日程 | `campus messages --course-only --limit 5`、`campus schedule` | 根据用户问题筛选 |
 | 预约 | `classrooms find/book`、`sports book/cancel`、`library rooms book/cancel`、`activities book` | 先 `schema` 查参数，预览并取得确认后才用 `--confirm` |
 | 跨平台认证及 Agent | `login --auto`、`mcp` | 支持系统凭据库和 Chrome/Edge CDP 后端，MCP 使用标准输入输出 |
+
+| 今日简报 | `today [--offline] [--campus ...] [--near ...]` | 汇总今日课表、附近充电棚、通知与桌面消息 |
+| 本地偏好 | `config init|get|set` | 管理 `~/.seu-cli/config.json`（不存凭据） |
+| 凭据向导 | `auth setup [--check]` | 跨平台检测或配置本机自动登录凭据 |
+| 输出格式 | 全局 `--format auto|human|json|compact` | 非 TTY 默认 JSON，终端默认对齐表格 |

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -46,8 +47,10 @@ func doctorReport(ctx context.Context, findBrowser, findCampus func() (string, e
 	bin, campusErr := findCampus()
 	var sessionReport object
 	var wait sync.WaitGroup
+	activeBackend, _ := backend["active"].(string)
+	hasUsableBrowser := browser == "discoverable" || (backend != nil && (activeBackend == "chrome" || activeBackend == "ego"))
 	if session != nil {
-		if browser != "discoverable" {
+		if !hasUsableBrowser {
 			sessionReport = object{"state": "skipped", "reason": "ego_browser_not_found"}
 		} else if campusErr != nil {
 			sessionReport = session(ctx)
@@ -77,6 +80,13 @@ func doctorReport(ctx context.Context, findBrowser, findCampus func() (string, e
 	}
 	if backend != nil {
 		body["browser_backend"] = backend
+		if runtime.GOOS == "windows" {
+			deskState := "client_not_running"
+			if campusClientRunning() {
+				deskState = "windows_uia_ready"
+			}
+			body["campus_desktop"] = object{"platform": "windows", "backend": "uia", "state": deskState}
+		}
 	}
 	if session != nil {
 		body["campus_session"] = sessionReport
