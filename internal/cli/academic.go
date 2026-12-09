@@ -229,8 +229,11 @@ func addAcademic(root *cobra.Command, commands *registry) {
 	timetableLevel := bindAcademicLevel(timetable)
 	var term string
 	var week int
+	var icsPath, termStart string
 	timetable.Flags().StringVar(&term, "term", "", "学期，例如 2026-2027-1")
 	timetable.Flags().IntVar(&week, "week", 0, "周次，0 表示当前周")
+	timetable.Flags().StringVar(&icsPath, "ics", "", "导出 iCalendar 文件，- 表示在 JSON 中返回内容")
+	timetable.Flags().StringVar(&termStart, "term-start", "", "学期第一周日期 YYYY-MM-DD")
 	previousPreRun := timetable.PreRunE
 	timetable.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if previousPreRun != nil {
@@ -240,6 +243,11 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		}
 		if week < 0 {
 			return errors.New("--week 必须是非负整数")
+		}
+		if cmd.Flags().Changed("ics") {
+			if _, err := termStartDate(termStart); err != nil {
+				return err
+			}
 		}
 		return validateTermFlag(term)
 	}
@@ -284,6 +292,23 @@ func addAcademic(root *cobra.Command, commands *registry) {
 			if newSpace {
 				finishLookup(cmd.Context(), reply)
 			}
+			if cmd.Flags().Changed("ics") {
+				encoded, err := json.Marshal(report)
+				if err != nil {
+					return result{}, err
+				}
+				date, _ := termStartDate(termStart)
+				ics, count, err := timetableICSString(encoded, date)
+				if err != nil {
+					return result{}, err
+				}
+				report["ics_events"] = count
+				if icsPath == "-" {
+					report["ics"] = ics
+				} else if err := writeICS(icsPath, ics, cmd.OutOrStdout()); err != nil {
+					return result{}, err
+				}
+			}
 			return result{body: report}, nil
 		}
 		decoded, err := decodeAcademicTimetable(reply)
@@ -300,6 +325,24 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		if raw, present := reply["space"]; present {
 			report["space"] = raw
 		}
+		if cmd.Flags().Changed("ics") {
+			encoded, err := json.Marshal(report)
+			if err != nil {
+				return result{}, err
+			}
+			date, _ := termStartDate(termStart)
+			ics, count, err := timetableICSString(encoded, date)
+			if err != nil {
+				return result{}, err
+			}
+			report["ics_events"] = count
+			if icsPath == "-" {
+				report["ics"] = ics
+			} else if err := writeICS(icsPath, ics, cmd.OutOrStdout()); err != nil {
+				return result{}, err
+			}
+		}
 		return result{body: report}, nil
 	})
+	addTimetableICS(group, commands)
 }
