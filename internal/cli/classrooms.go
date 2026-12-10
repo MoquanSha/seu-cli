@@ -336,6 +336,21 @@ func addClassrooms(root *cobra.Command, commands *registry) {
 		state := reply.state()
 		classroomsFinish(cmd, reply)
 		if !slices.Contains(classroomsVerifiedStates, state) {
+			if state == "response_unverified" {
+				var status int
+				if raw, ok := reply["status"]; ok && json.Unmarshal(raw, &status) == nil && status == 421 {
+					annotated := object{
+						"state":  state,
+						"status": 421,
+						"reason": "campus_network_required",
+						"hint":   "教室查借系统（its.seu.edu.cn）仅限校园网或东南大学 VPN 访问（HTTP 421）；请连接校园网或 SEU VPN 后重试。",
+					}
+					if rawSpace, ok := reply["space"]; ok {
+						annotated["space"] = rawSpace
+					}
+					return result{body: annotated}, nil
+				}
+			}
 			return reply.result("ok"), nil
 		}
 		var scope string

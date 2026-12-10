@@ -9,43 +9,65 @@ const undergradServices = Object.freeze({
   exams: { name: "我的考试安排", wid: "831556329574260736", app: "studentWdksapApp", space: "东南大学本科考试查询" },
 });
 
+let undergradGrantWait = 15000;
+let undergradGrantPoll = 400;
+let undergradAppWait = 12000;
+
 async function undergradPortalGrant(page, service) {
-  return page.evaluate(async ({ portalOrigin, service }) => {
-    if (location.origin !== portalOrigin) return { state: "portal_frame_missing" };
-    const frames = [...document.querySelectorAll("iframe")];
-    const frame = frames.find(candidate => {
+  const deadline = Date.now() + undergradGrantWait;
+  let lastState = "portal_frame_missing";
+  for (;;) {
+    const probe = await page.evaluate(async ({ portalOrigin, service }) => {
+      if (location.origin !== portalOrigin) return { state: "pending", stage: "portal_frame_missing" };
+      const frames = [
+        document.querySelector("#template-container"),
+        ...document.querySelectorAll("iframe"),
+      ].filter(Boolean);
+      const frame = frames.find(candidate => {
+        try {
+          return typeof candidate.contentWindow?.shell?.serviceShow === "function";
+        } catch {
+          return false;
+        }
+      });
+      if (!frame) return { state: "pending", stage: "portal_frame_missing" };
       try {
-        return candidate.contentDocument?.body?.innerText?.includes(service.name) &&
-          typeof candidate.contentWindow?.shell?.serviceShow === "function";
+        const reply = await frame.contentWindow.shell.serviceShow({ params: { serviceId: service.wid, isMobile: 0 } });
+        const body = Array.isArray(reply) ? reply[0] : reply;
+        if (!body || (body.errcode !== "0" && body.errcode !== 0)) {
+          return { state: "permission_denied" };
+        }
+        const grants = body.data?.grantData;
+        if (!Array.isArray(grants) || grants.length === 0) {
+          return { state: "permission_denied" };
+        }
+        const target = grants[0]?.serviceUrl;
+        if (!target) return { state: "grant_unverified" };
+        return { state: "ok", target };
       } catch {
-        return false;
-      }
-    });
-    if (!frame) return { state: "portal_frame_missing" };
-    let root = null;
-    try { root = frame.contentDocument.querySelector("#app")?.__vue__; } catch {}
-    let entry = null;
-    const walk = (value, depth = 0) => {
-      if (!value || typeof value !== "object" || depth > 8 || entry) return;
-      if (Array.isArray(value)) return value.forEach(item => walk(item, depth + 1));
-      if (String(value.serviceWid) === service.wid) { entry = value; return; }
-      Object.values(value).forEach(item => walk(item, depth + 1));
-    };
-    walk(root);
-    if (!entry || String(entry.permission) !== "true") return { state: "permission_denied" };
-    try {
-      const reply = await frame.contentWindow.shell.serviceShow({ params: { serviceId: service.wid, isMobile: 0 } });
-      const body = Array.isArray(reply) ? reply[0] : reply;
-      if (!body || (body.errcode !== "0" && body.errcode !== 0) || !Array.isArray(body.data?.grantData) || body.data.grantData.length !== 1) {
         return { state: "grant_unverified" };
       }
-      const target = body.data.grantData[0]?.serviceUrl;
-      if (!target) return { state: "grant_unverified" };
-      return { state: "ok", target };
-    } catch {
-      return { state: "grant_unverified" };
+    }, { portalOrigin: undergradPortalOrigin, service }).catch(() => null);
+    if (probe && typeof probe === "object" && typeof probe.state === "string") {
+      if (probe.state !== "pending") return probe;
+      if (typeof probe.stage === "string") lastState = probe.stage;
     }
-  }, { portalOrigin: undergradPortalOrigin, service });
+    if (Date.now() >= deadline) return { state: lastState };
+    await new Promise(resolve => setTimeout(resolve, undergradGrantPoll));
+  }
+}
+
+async function undergradAppSettle(page) {
+  const deadline = Date.now() + undergradAppWait;
+  for (;;) {
+    const view = await page.evaluate(() => ({
+      origin: location.origin,
+      loaded: document.readyState === "complete",
+    })).catch(() => null);
+    if (view && view.origin.includes("ehall.seu.edu.cn") && view.loaded) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise(resolve => setTimeout(resolve, undergradGrantPoll));
+  }
 }
 
 async function undergradDetectLevel(page) {
@@ -97,8 +119,11 @@ async function undergradCollectInPage(page, kind, service, options) {
         );
         const currentWeek = Number(pickRows(weekReply, "dqzc")[0]?.ZC || 0);
         const queryWeek = Number(weekOpt || currentWeek);
+        const query = queryWeek > 0
+          ? `*order=%2BKSJC&XNXQDM=${encodeURIComponent(term)}&SKZC=${queryWeek}`
+          : `*order=%2BKSJC&XNXQDM=${encodeURIComponent(term)}`;
         const courses = pickRows(
-          await request(base + "xskcb/xskcb.do", `*order=%2BKSJC&XNXQDM=${encodeURIComponent(term)}&SKZC=${queryWeek}`),
+          await request(base + "xskcb/xskcb.do", query),
           "xskcb",
         ).map(row => ({
           course_name: row.KCM || "",
@@ -169,41 +194,38 @@ async function runUndergradAcademic() {
     emit({ state: (kind || "academic") + "_unverified", space: input.space ?? null, new_space: false });
     return;
   }
-  const opened = await openTask(service.space);
-  if (opened.blocked) {
-    emit(opened.blocked);
+  const lookup = await lookupTask(service.space, kind + "_space_missing");
+  if (!lookup) return;
+  const { task, newSpace } = lookup;
+  const page = task.page();
+  if (!page) {
+    emit({ state: "browser_error", space: task.spaceId, new_space: newSpace });
     return;
   }
-  const { task, newSpace } = opened;
-  const picked = await pickPage(task);
-  if (picked.blocked) {
-    emit({ ...picked.blocked, space: task.spaceId, new_space: newSpace });
-    return;
-  }
-  if (await open(picked.page, undergradPortal)) {
+  if (await open(page, undergradPortal)) {
     await task.handOff();
     emit({ state: "login_required", service: service.name, portal: undergradPortal, space: task.spaceId, new_space: newSpace });
     return;
   }
   if (input.level === "auto") {
-    const category = await undergradDetectLevel(picked.page);
+    const category = await undergradDetectLevel(page);
     if (category && !category.includes("本科") && /(研究|硕士|博士)/.test(category)) {
       emit({ state: "level_mismatch", detected: "grad", space: task.spaceId, new_space: newSpace });
       return;
     }
   }
-  const grant = await undergradPortalGrant(picked.page, service);
+  const grant = await undergradPortalGrant(page, service);
   if (grant.state !== "ok") {
     emit({ state: kind + "_unverified", reason: grant.state, space: task.spaceId, new_space: newSpace });
     return;
   }
-  if (await open(picked.page, grant.target)) {
+  if (await open(page, grant.target)) {
     await task.handOff();
     emit({ state: "login_required", service: service.name, portal: undergradPortal, space: task.spaceId, new_space: newSpace });
     return;
   }
-  await picked.page.waitForTimeout(1200);
-  const collected = await undergradCollectInPage(picked.page, kind, service, input).catch(() => null);
+  await undergradAppSettle(page);
+  const collected = await undergradCollectInPage(page, kind, service, input).catch(() => null);
   if (!collected) {
     emit({ state: "browser_error", space: task.spaceId, new_space: newSpace });
     return;

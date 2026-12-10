@@ -78,128 +78,290 @@ if (!version) {
   fs.writeFileSync(record, JSON.stringify({ port }), { mode: 0o600 });
 }
 
-const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-let target = targets.find(t => t.type === 'page') || targets[0];
+async function listPageTargets() {
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  return Array.isArray(list) ? list.filter(t => t.type === 'page') : [];
+}
+
+const targets = await listPageTargets();
+let target = targets[0];
 if (!target) {
   target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
 }
 
-const ws = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((res, rej) => {
-  ws.onopen = res;
-  ws.onerror = rej;
-});
-
-let seq = 0;
-const pending = new Map();
-const eventWaiters = new Map();
-
-ws.onmessage = e => {
-  const m = JSON.parse(e.data);
-  if (m.id && pending.has(m.id)) {
-    const p = pending.get(m.id);
-    pending.delete(m.id);
-    m.error ? p.reject(new Error(m.error.message || 'cdp_error')) : p.resolve(m.result);
-    return;
-  }
-  if (m.method && eventWaiters.has(m.method)) {
-    const list = eventWaiters.get(m.method);
-    eventWaiters.delete(m.method);
-    for (const resolve of list) resolve(m.params || {});
-  }
-};
-
-function send(method, params = {}) {
-  const id = ++seq;
-  ws.send(JSON.stringify({ id, method, params }));
-  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
-}
-
-function waitForEvent(method, timeoutMs = 15000) {
-  return new Promise(resolve => {
-    const list = eventWaiters.get(method) || [];
-    const timer = setTimeout(() => resolve(null), timeoutMs);
-    const wrapped = params => {
-      clearTimeout(timer);
-      resolve(params);
-    };
-    list.push(wrapped);
-    eventWaiters.set(method, list);
-  });
-}
-
-await send('Page.enable');
-await send('Runtime.enable');
-await send('Network.enable');
-
-// Block heavy static assets on non-login scrapes (keep images on login/auto for CAPTCHA).
 const action = payload.input?.action;
-if (action !== 'login' && action !== 'auto') {
-  await send('Network.setBlockedURLs', {
-    urls: ['*.png', '*.jpg', '*.jpeg', '*.gif', '*.webp', '*.woff', '*.woff2', '*.ttf', '*.mp4'],
-  }).catch(() => {});
-}
+const pagesMap = new Map();
+const targetPages = new Map();
+const openedPages = [];
+let popupSeq = 0;
 
-let cachedUrl = target.url || 'about:blank';
-
-async function evalInPage(fn, arg) {
-  const expression = typeof fn === 'function'
-    ? `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`
-    : `(${String(fn)})(${arg === undefined ? '' : JSON.stringify(arg)})`;
-  const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-  if (res?.exceptionDetails) {
-    throw new Error(res.exceptionDetails.text || 'evaluate_failed');
+function resolveInPageFn(spec, mode, value) {
+  const docs = [document];
+  for (const f of document.querySelectorAll('iframe')) {
+    try {
+      if (f.contentDocument) docs.push(f.contentDocument);
+    } catch {}
   }
-  return res?.result?.value;
-}
 
-const page = {
-  goto: async (url, opts = {}) => {
-    const loaded = waitForEvent('Page.loadEventFired', opts.timeout || 15000);
-    await send('Page.navigate', { url });
-    await loaded;
-    cachedUrl = await evalInPage(() => location.href).catch(() => url);
-  },
-  url: () => cachedUrl,
-  evaluate: async (fn, arg) => {
-    const val = await evalInPage(fn, arg);
-    cachedUrl = await evalInPage(() => location.href).catch(() => cachedUrl);
-    return val;
-  },
-  waitForFunction: async (fn, arg, opts = {}) => {
-    const end = Date.now() + (opts.timeout || 30000);
-    while (Date.now() < end) {
-      try {
-        if (await page.evaluate(fn, arg)) return;
-      } catch {}
-      await new Promise(r => setTimeout(r, 100));
+  const isVisible = el => !!(el && (el.getClientRects().length || el.offsetWidth || el.offsetHeight));
+
+  const queryText = text => {
+    const out = [];
+    for (const doc of docs) {
+      const all = doc.querySelectorAll('button, a, [role="button"], [role="tab"], li, span, div, label, uni-button, uni-view');
+      for (const el of all) {
+        if (!isVisible(el)) continue;
+        if ((el.textContent || '').trim() === text) out.push(el);
+      }
     }
-    throw new Error('waitForFunction timeout');
-  },
-  waitForTimeout: ms => new Promise(r => setTimeout(r, ms)),
-  click: async sel => evalInPage(s => { const el = document.querySelector(s); if (el) el.click(); return !!el; }, sel),
-  fill: async (sel, val) => evalInPage(([s, v]) => {
-    const el = document.querySelector(s);
-    if (!el) return false;
+    if (out.length <= 1) return out;
+    // Prefer innermost elements that don't contain another matched descendant.
+    return out.filter(el => !out.some(other => other !== el && el.contains(other)));
+  };
+
+  let matches = [];
+  if (spec.startsWith('text=')) {
+    let want = spec.slice(5);
+    if ((want.startsWith('"') && want.endsWith('"')) || (want.startsWith("'") && want.endsWith("'"))) {
+      try { want = JSON.parse(want); } catch { want = want.slice(1, -1); }
+    }
+    matches = queryText(want);
+  } else if (spec.startsWith('loc=role:')) {
+    const m = /^loc=role:([a-zA-Z0-9_-]+)\[name=(?:"([^"]*)"|'([^']*)')\]$/.exec(spec);
+    if (m) {
+      const role = m[1].toLowerCase();
+      const name = m[2] ?? m[3] ?? '';
+      const sel = role === 'button'
+        ? 'button, [role="button"], input[type="button"], input[type="submit"]'
+        : role === 'link'
+          ? 'a, [role="link"]'
+          : `[role="${role}"]`;
+      for (const doc of docs) {
+        for (const el of doc.querySelectorAll(sel)) {
+          if (!isVisible(el)) continue;
+          const label = (el.getAttribute('aria-label') || el.textContent || '').trim();
+          if (label === name) matches.push(el);
+        }
+      }
+    }
+  } else {
+    let css = spec.startsWith('css=') ? spec.slice(4) : spec;
+    let nth = null;
+    const nthMatch = /^(.*?)\s*>>\s*nth=(\d+)\s*$/.exec(css);
+    if (nthMatch) {
+      css = nthMatch[1].trim();
+      nth = Number(nthMatch[2]);
+    }
+    let textFilter = null;
+    const textIsMatch = /^(.*):text-is\((?:"([^"]*)"|'([^']*)')\)\s*$/.exec(css);
+    if (textIsMatch) {
+      css = textIsMatch[1].trim() || '*';
+      textFilter = textIsMatch[2] ?? textIsMatch[3] ?? '';
+    }
+    for (const doc of docs) {
+      try {
+        for (const el of doc.querySelectorAll(css)) {
+          if (textFilter !== null && (el.textContent || '').trim() !== textFilter) continue;
+          matches.push(el);
+        }
+      } catch {}
+    }
+    if (nth !== null) {
+      matches = matches[nth] ? [matches[nth]] : [];
+    }
+  }
+
+  const el = matches[0] || null;
+  if (!el) return false;
+  if (mode === 'exists') return isVisible(el);
+  if (mode === 'click') {
+    el.scrollIntoView?.({ block: 'center', inline: 'center' });
+    el.click();
+    return true;
+  }
+  if (mode === 'fill') {
     el.focus();
-    el.value = v;
+    el.value = value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
-  }, [sel, val]),
-  content: async () => evalInPage(() => document.documentElement?.outerHTML || ''),
-  frames: () => [],
-};
+  }
+  return false;
+}
+
+async function createPage(wsUrl, initialUrl, targetId) {
+  const ws = new WebSocket(wsUrl);
+  await new Promise((res, rej) => {
+    ws.onopen = res;
+    ws.onerror = rej;
+  });
+
+  let seq = 0;
+  const pending = new Map();
+  const eventWaiters = new Map();
+
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      const p = pending.get(m.id);
+      pending.delete(m.id);
+      m.error ? p.reject(new Error(m.error.message || 'cdp_error')) : p.resolve(m.result);
+      return;
+    }
+    if (m.method && eventWaiters.has(m.method)) {
+      const list = eventWaiters.get(m.method);
+      eventWaiters.delete(m.method);
+      for (const resolve of list) resolve(m.params || {});
+    }
+  };
+
+  function send(method, params = {}) {
+    const id = ++seq;
+    ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+  }
+
+  function waitForCdpEvent(method, timeoutMs = 15000) {
+    return new Promise(resolve => {
+      const list = eventWaiters.get(method) || [];
+      const timer = setTimeout(() => resolve(null), timeoutMs);
+      const wrapped = params => {
+        clearTimeout(timer);
+        resolve(params);
+      };
+      list.push(wrapped);
+      eventWaiters.set(method, list);
+    });
+  }
+
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Network.enable');
+
+  if (action !== 'login' && action !== 'auto') {
+    await send('Network.setBlockedURLs', {
+      urls: ['*.png', '*.jpg', '*.jpeg', '*.gif', '*.webp', '*.woff', '*.woff2', '*.ttf', '*.mp4'],
+    }).catch(() => {});
+  }
+
+  let cachedUrl = initialUrl || 'about:blank';
+  let knownIdsPromise = null;
+
+  async function evalInPage(fn, arg) {
+    const expression = typeof fn === 'function'
+      ? `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`
+      : `(${String(fn)})(${arg === undefined ? '' : JSON.stringify(arg)})`;
+    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (res?.exceptionDetails) {
+      throw new Error(res.exceptionDetails.text || 'evaluate_failed');
+    }
+    return res?.result?.value;
+  }
+
+  async function adoptNewTarget(baselineIds) {
+    const current = await listPageTargets();
+    const added = current.find(t => !baselineIds.has(t.id) && t.webSocketDebuggerUrl);
+    if (!added) return null;
+    if (targetPages.has(added.id)) return targetPages.get(added.id);
+    const label = `popup-${++popupSeq}`;
+    const popupPage = await createPage(added.webSocketDebuggerUrl, added.url, added.id);
+    popupPage.__label = label;
+    pagesMap.set(label, popupPage);
+    targetPages.set(added.id, popupPage);
+    return popupPage;
+  }
+
+  const pageObj = {
+    __targetId: targetId,
+    goto: async (url, opts = {}) => {
+      const loaded = waitForCdpEvent('Page.loadEventFired', opts.timeout || 15000);
+      await send('Page.navigate', { url });
+      await loaded;
+      cachedUrl = await evalInPage(() => location.href).catch(() => url);
+    },
+    url: () => cachedUrl,
+    evaluate: async (fn, arg) => {
+      const val = await evalInPage(fn, arg);
+      cachedUrl = await evalInPage(() => location.href).catch(() => cachedUrl);
+      return val;
+    },
+    waitForFunction: async (fn, arg, opts = {}) => {
+      const end = Date.now() + (opts.timeout || 30000);
+      while (Date.now() < end) {
+        try {
+          if (await pageObj.evaluate(fn, arg)) return;
+        } catch {}
+        await new Promise(r => setTimeout(r, 100));
+      }
+      throw new Error('waitForFunction timeout');
+    },
+    waitForSelector: async (sel, opts = {}) => {
+      const end = Date.now() + (opts.timeout || 15000);
+      while (Date.now() < end) {
+        try {
+          const ok = await evalInPage(([fnSrc, s]) => {
+            const fn = new Function('return ' + fnSrc)();
+            return fn(s, 'exists', null);
+          }, [resolveInPageFn.toString(), sel]);
+          if (ok) return true;
+        } catch {}
+        await new Promise(r => setTimeout(r, 100));
+      }
+      throw new Error('waitForSelector timeout');
+    },
+    waitForEvent: async (name, opts = {}) => {
+      if (name !== 'popup') return null;
+      const baseline = knownIdsPromise
+        ? await knownIdsPromise
+        : new Set((await listPageTargets()).map(t => t.id));
+      const end = Date.now() + (opts.timeout || 10000);
+      while (Date.now() < end) {
+        const adopted = await adoptNewTarget(baseline).catch(() => null);
+        if (adopted) return adopted;
+        await new Promise(r => setTimeout(r, 150));
+      }
+      return null;
+    },
+    waitForTimeout: ms => new Promise(r => setTimeout(r, ms)),
+    click: async sel => {
+      const baseline = new Set((await listPageTargets()).map(t => t.id));
+      knownIdsPromise = Promise.resolve(baseline);
+      const clicked = await evalInPage(([fnSrc, s]) => {
+        const fn = new Function('return ' + fnSrc)();
+        return fn(s, 'click', null);
+      }, [resolveInPageFn.toString(), sel]);
+      await new Promise(r => setTimeout(r, 250));
+      const adopted = await adoptNewTarget(baseline).catch(() => null);
+      return {
+        clicked: Boolean(clicked),
+        popups: adopted ? [{ label: adopted.__label, url: adopted.url() }] : [],
+      };
+    },
+    fill: async (sel, val) => evalInPage(([fnSrc, s, v]) => {
+      const fn = new Function('return ' + fnSrc)();
+      return fn(s, 'fill', v);
+    }, [resolveInPageFn.toString(), sel, val]),
+    content: async () => evalInPage(() => document.documentElement?.outerHTML || ''),
+    frames: () => [],
+    close: () => { try { ws.close(); } catch {} },
+  };
+  openedPages.push(pageObj);
+  if (targetId) targetPages.set(targetId, pageObj);
+  return pageObj;
+}
+
+const page = await createPage(target.webSocketDebuggerUrl, target.url, target.id);
+pagesMap.set('main', page);
 
 const task = {
   id: 1,
   spaceId: 1,
   name: payload.input?.name || 'seu-cli',
   ownership: 'agent',
-  page: () => page,
-  pages: async () => [page],
+  page: label => (label && pagesMap.has(label) ? pagesMap.get(label) : page),
+  pages: async () => [...openedPages],
   newPage: async () => page,
-  tabs: async () => [{ label: 'main', url: cachedUrl, page }],
+  tabs: async () => [{ label: 'main', url: page.url(), page }],
   adopt: async () => page,
   handOff: async () => {},
   handOver:async()=>{},
@@ -227,5 +389,5 @@ try {
 } catch (err) {
   console.log('SEU_CLI_RESULT ' + JSON.stringify({ state: 'browser_error', reason: String(err?.message || err) }));
 } finally {
-  ws.close();
+  for (const p of openedPages) p.close();
 }

@@ -169,6 +169,12 @@ func renderTableFromMaps(tw *tabwriter.Writer, raw any, cols, headers []string) 
 		vals := make([]string, len(cols))
 		for i, c := range cols {
 			if v, exists := row[c]; exists && v != nil {
+				if c == "distance_m" {
+					if num, ok := v.(float64); ok {
+						vals[i] = fmt.Sprintf("%.0f", num)
+						continue
+					}
+				}
 				vals[i] = fmt.Sprint(v)
 			} else {
 				vals[i] = "-"

@@ -113,3 +113,30 @@ func TestUndergradServicesAndSchemas(t *testing.T) {
 		t.Fatalf("expected 7 aid modules, got %d", len(modules))
 	}
 }
+func TestClassrooms421CampusNetworkHint(t *testing.T) {
+	bin := t.TempDir()
+	installBrowserHook(t, stubSpec{
+		Kind: "browser",
+		Default: stubRule{Reply: `{"state":"response_unverified","status":421}`},
+	})
+	t.Setenv("PATH", bin)
+	t.Setenv("SEU_CLI_BROWSER", "")
+	body := readResult(t, 0, "classrooms")
+	if body["state"] != "response_unverified" || body["status"] != float64(421) || body["reason"] != "campus_network_required" {
+		t.Fatalf("unexpected 421 body: %v", body)
+	}
+	hint, _ := body["hint"].(string)
+	if !strings.Contains(hint, "VPN") {
+		t.Fatalf("expected VPN hint, got %q", hint)
+	}
+}
+
+func TestHumanDistanceMRounding(t *testing.T) {
+	code, out, errOut := invoke("campus", "chargers", "--near", "桃园", "--limit", "1", "--format", "human")
+	if code != 0 {
+		t.Fatalf("exit=%d err=%s", code, errOut)
+	}
+	if strings.Contains(out, ".") {
+		t.Fatalf("expected rounded integer distance_m in human table, got:\n%s", out)
+	}
+}
