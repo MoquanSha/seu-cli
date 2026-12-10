@@ -626,15 +626,27 @@ func renderDoctorHuman(w io.Writer, m map[string]any) {
 		}
 		pairs = append(pairs, [2]string{"浏览器后端", activeLabel})
 		if ch, ok := bb["chrome"].(map[string]any); ok {
-			if ch["found"] == true {
-				pairs = append(pairs, [2]string{"Chrome/Edge", "可用 (" + strVal(ch, "path") + ")"})
+			if ch["found"] == true || strVal(ch, "state") == "discoverable" {
+				detail := strVal(ch, "browser")
+				if detail == "" {
+					detail = strVal(ch, "path")
+				}
+				if detail != "" {
+					pairs = append(pairs, [2]string{"Chrome/Edge", "可用 (" + detail + ")"})
+				} else {
+					pairs = append(pairs, [2]string{"Chrome/Edge", "可用"})
+				}
 			} else {
 				pairs = append(pairs, [2]string{"Chrome/Edge", "未检测到"})
 			}
 		}
 		if nd, ok := bb["node"].(map[string]any); ok {
-			if nd["found"] == true {
-				pairs = append(pairs, [2]string{"Node.js", "可用 (" + strVal(nd, "path") + ")"})
+			if nd["found"] == true || strVal(nd, "state") == "discoverable" {
+				if p := strVal(nd, "path"); p != "" {
+					pairs = append(pairs, [2]string{"Node.js", "可用 (" + p + ")"})
+				} else {
+					pairs = append(pairs, [2]string{"Node.js", "可用"})
+				}
 			} else {
 				pairs = append(pairs, [2]string{"Node.js", "未检测到"})
 			}
