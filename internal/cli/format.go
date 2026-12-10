@@ -98,6 +98,12 @@ func writeHuman(w io.Writer, value any) error {
 		fmt.Fprintf(tw, "下一步:\t%s\n", nextCmd)
 	}
 	switch {
+	case m["resources"] != nil:
+		renderTableFromMaps(tw, m["resources"], []string{"name", "type", "capacity", "department", "available_number"}, []string{"场馆", "类型", "容量", "所属部门", "可约数"})
+	case m["slots"] != nil:
+		renderTableFromMaps(tw, m["slots"], []string{"start", "end", "can_appointment_number_desc"}, []string{"开始", "结束", "余量"})
+	case m["appointments"] != nil:
+		renderTableFromMaps(tw, m["appointments"], []string{"id", "resource", "appointment_date_text", "start", "end", "state"}, []string{"预约ID", "场馆", "日期", "开始", "结束", "状态"})
 	case m["courses"] != nil:
 		renderTableFromMaps(tw, m["courses"], []string{"course_name", "teacher", "location", "weekday", "weeks_text"}, []string{"课程", "教师", "地点", "星期", "周次"})
 	case m["exams"] != nil:

@@ -275,8 +275,8 @@ async function runCase(req, mockGql) {
 }
 (async () => {
   const mk = (overrides={}) => async (q) => {
-    if (q.includes("findResourcesAllByAccount")) return { data: { findResourcesAllByAccount: { edges: [{ node: { id: "r1", name: "九龙湖羽毛球馆" } }] } } };
-    if (q.includes("findResourcesTimeSlotByResourcesIdAndDate")) return { data: { findResourcesTimeSlotByResourcesIdAndDate: [{ id: "s1", start_time: "18:00", end_time: "19:00", canAppointmentNumber: 1 }] } };
+    if (q.includes("findResourcesAllByAccount")) return { data: { findResourcesAllByAccount: [{ id: "r1", resources_name: "九龙湖羽毛球馆" }] } };
+    if (q.includes("findResourcesTimeSlotByResourcesIdAndDate")) return { data: { findResourcesTimeSlotByResourcesIdAndDate: [{ id: "s1", kssj: "18:00", jssj: "19:00", canAppointmentNumber: 1 }] } };
     if (q.includes("checkResourceTimeSlotCapacity")) return overrides.cap || { data: { checkResourceTimeSlotCapacity: { code: "0", messages: [] } } };
     if (q.includes("saveAppointmentInformationAll")) return overrides.save || { data: { saveAppointmentInformationAll: { code: "0", appointmentId: "APT-9", auditStatus: "2", messages: ["成功"] } } };
     if (q.includes("updateAppointmentInformationState")) return overrides.cancel || { data: { updateAppointmentInformationState: { errcode: "0", msg: "ok" } } };

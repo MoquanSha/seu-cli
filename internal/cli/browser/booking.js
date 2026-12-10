@@ -85,17 +85,20 @@ async function runSportsBookingInPage(req) {
 
   const norm = value => String(value ?? "").replace(/\s+/g, " ").trim();
   const wanted = norm(req.resource);
-  const resQuery = `query findResourcesAllByAccount($first: Int, $offset: Int) {
-    findResourcesAllByAccount(first: $first, offset: $offset) {
-      edges { node { id name } }
+  const resQuery = `query findResourcesAllByAccount($typeId: String, $item_name: [String], $filter: ResourcesFilterMap) {
+    findResourcesAllByAccount(typeId: $typeId, item_name: $item_name, filter: $filter) {
+      id
+      resources_name
     }
   }`;
-  const resReply = await gql(resQuery, { first: 150, offset: 0 });
+  const resReply = await gql(resQuery, {
+    typeId: "",
+    item_name: [],
+    filter: { building_code: { eq: "" }, campus_code: { eq: "" }, floor_code: { eq: "" } },
+  });
   if (resReply.__auth) return { state: "login_required" };
-  const edges = resReply?.data?.findResourcesAllByAccount?.edges || [];
-  const resource = edges
-    .map(edge => edge?.node)
-    .find(node => node && (String(node.id) === wanted || norm(node.name) === wanted));
+  const list = Array.isArray(resReply?.data?.findResourcesAllByAccount) ? resReply.data.findResourcesAllByAccount : [];
+  const resource = list.find(node => node && (String(node.id) === wanted || norm(node.resources_name) === wanted));
   if (!resource) {
     return { state: "slot_unavailable", reason: "resource_not_found" };
   }
@@ -108,8 +111,8 @@ async function runSportsBookingInPage(req) {
   const slotQuery = `query findResourcesTimeSlotByResourcesIdAndDate($resourcesId: String!, $date: Date!) {
     findResourcesTimeSlotByResourcesIdAndDate(resourcesId: $resourcesId, date: $date) {
       id
-      start_time
-      end_time
+      kssj
+      jssj
       canAppointmentNumber
     }
   }`;
@@ -119,8 +122,8 @@ async function runSportsBookingInPage(req) {
     ? slotReply.data.findResourcesTimeSlotByResourcesIdAndDate
     : [];
   const matchedSlots = slots.filter(slot => {
-    const s = String(slot?.start_time || "").slice(0, 5);
-    const e = String(slot?.end_time || "").slice(0, 5);
+    const s = String(slot?.kssj || "").slice(0, 5);
+    const e = String(slot?.jssj || "").slice(0, 5);
     return s >= req.start && e <= req.end;
   });
   const timeSlotIdList = matchedSlots.map(slot => String(slot.id)).filter(Boolean);
