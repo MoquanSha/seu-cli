@@ -91,7 +91,7 @@ func TestMCPGroupedDefaultModeAndPayloadBudget(t *testing.T) {
 	cmd := newRoot()
 	req := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"seu_campus","arguments":{"action":"map","params":{"keyword":"桃园"}}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"seu_campus","arguments":{"action":"dorm"}}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seu_discover","arguments":{"action":"catalog","keyword":"课表"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"seu_campus","arguments":{"action":"guide","params":{"keyword":"网信"}}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"seu_discover","arguments":{"action":"schema","params":{"command":["nonexistent"]}}}}`,
@@ -120,7 +120,7 @@ func TestMCPGroupedDefaultModeAndPayloadBudget(t *testing.T) {
 	if len(tools) != 9 {
 		t.Fatalf("expected 9 grouped tools, got %d", len(tools))
 	}
-	for idx, wantSubstr := range []string{"桃园", "课表", "网信"} {
+	for idx, wantSubstr := range []string{"学生公寓", "课表", "网信"} {
 		var resp map[string]any
 		if err := json.Unmarshal([]byte(lines[idx+1]), &resp); err != nil {
 			t.Fatal(err)
@@ -146,8 +146,7 @@ func TestMCPSinglePositionalAndDestructiveHintsFlatMode(t *testing.T) {
 	req := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"seu_catalog","arguments":{"keyword":"课表"}}}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seu_campus_map","arguments":{"keyword":"桃园"}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"seu_campus_guide","arguments":{"keyword":"网信"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seu_campus_guide","arguments":{"keyword":"网信"}}}`,
 	}, "\n") + "\n"
 	var stdout, stderr strings.Builder
 	cmd.SetArgs([]string{"mcp", "--flat"})
@@ -158,8 +157,8 @@ func TestMCPSinglePositionalAndDestructiveHintsFlatMode(t *testing.T) {
 		t.Fatalf("execute mcp --flat: %v (stderr=%q)", err, stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("expected 4 responses, got %d: %q", len(lines), stdout.String())
+	if len(lines) != 3 {
+		t.Fatalf("expected 3 responses, got %d: %q", len(lines), stdout.String())
 	}
 	var listResp map[string]any
 	if err := json.Unmarshal([]byte(lines[0]), &listResp); err != nil {
@@ -190,12 +189,12 @@ func TestMCPSinglePositionalAndDestructiveHintsFlatMode(t *testing.T) {
 			t.Errorf("expected destructiveHint=true for %s", wantTrue)
 		}
 	}
-	for _, wantFalse := range []string{"seu_catalog", "seu_campus_map", "seu_campus_guide"} {
+	for _, wantFalse := range []string{"seu_catalog", "seu_campus_guide"} {
 		if hints[wantFalse] {
 			t.Errorf("expected destructiveHint=false for %s", wantFalse)
 		}
 	}
-	for idx, wantSubstr := range []string{"课表", "桃园", "网信"} {
+	for idx, wantSubstr := range []string{"课表", "网信"} {
 		var resp map[string]any
 		if err := json.Unmarshal([]byte(lines[idx+1]), &resp); err != nil {
 			t.Fatalf("line %d decode: %v", idx+1, err)
@@ -213,7 +212,7 @@ func TestMCPSinglePositionalAndDestructiveHintsFlatMode(t *testing.T) {
 func TestMCPBriefingTodayOffline(t *testing.T) {
 	t.Setenv("SEU_CLI_CONFIG", filepath.Join(t.TempDir(), "cfg.json"))
 	cmd := newRoot()
-	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"seu_briefing","arguments":{"action":"today","params":{"offline":true,"campus":"jlh","near":"桃园"}}}}` + "\n"
+	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"seu_briefing","arguments":{"action":"today","params":{"offline":true,"campus":"jlh"}}}}` + "\n"
 	var stdout, stderr strings.Builder
 	cmd.SetArgs([]string{"mcp"})
 	cmd.SetIn(strings.NewReader(req))
@@ -230,7 +229,7 @@ func TestMCPBriefingTodayOffline(t *testing.T) {
 		t.Fatalf("unexpected rpc error: %v", resp["error"])
 	}
 	txt := resp["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
-	if !strings.Contains(txt, "九龙湖") || !strings.Contains(txt, "chargers") {
+	if !strings.Contains(txt, "九龙湖") || !strings.Contains(txt, "notices") {
 		t.Fatalf("unexpected today briefing output: %s", txt)
 	}
 }

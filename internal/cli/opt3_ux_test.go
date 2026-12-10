@@ -80,7 +80,7 @@ func TestTodayOfflineBriefing(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	got := readResult(t, 0, "today", "--offline", "--campus", "jlh", "--near", "桃园", "--date", "2026-12-09", "--timetable-file", ttFile)
+	got := readResult(t, 0, "today", "--offline", "--campus", "jlh", "--date", "2026-12-09", "--timetable-file", ttFile)
 	if time.Since(start) > 2*time.Second {
 		t.Fatalf("today --offline too slow: %v", time.Since(start))
 	}
@@ -92,7 +92,7 @@ func TestTodayOfflineBriefing(t *testing.T) {
 	if tt["status"] != "ok" || len(tt["courses"].([]any)) != 1 {
 		t.Fatalf("expected 1 wednesday course: %v", tt)
 	}
-	if secs["chargers"] == nil {
-		t.Fatalf("missing chargers section: %v", secs)
+	if secs["notices"] == nil {
+		t.Fatalf("missing notices section: %v", secs)
 	}
 }

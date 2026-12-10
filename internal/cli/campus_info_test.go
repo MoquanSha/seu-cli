@@ -446,10 +446,8 @@ func TestCampusSchema(t *testing.T) {
 	group := readResult(t, 0, "schema", "campus")
 	wantAuth := map[string]string{
 		"calendar": "none",
-		"chargers": "none",
 		"dorm":     "none",
 		"guide":    "none",
-		"map":      "none",
 		"messages": "local_client",
 		"schedule": "local_client",
 		"shuttle":  "none",

@@ -73,10 +73,7 @@ description: "用本机 seu-cli 查询东南大学校园服务与安全预演预
 
 ## 校园导航、生活服务与预约
 
-- 查地标用 `campus map [关键词]`。`--near 起点 --to 终点` 返回直线距离和时间估计。附近设施用 `--near 地标 --category 类别`。
-- 查空桩用 `campus chargers`。只有 `mode: live` 并报告站点可用数时，才能据 `--alert-min N` 或 `alert_triggered` 通知用户。`directory_only` 时提供点位、导航和官方查询路径。
 - 服务电话、AED、快递用 `campus guide --section contacts|aed|express`。公开条目和热点用 `--section wiki|hot`，也可用关键词加 `--live`。宿舍电费和住宿办事用 `campus dorm`，手机充值步骤用 `recharge guide [--amount 元]`。
-- 本科课表、考试和成绩支持 `--level undergrad`。用 `academic timetable-ics` 生成日历文件。跑操体测、素质讲座、奖勤助贷分别走 `academic pe`、`academic suzhi-lectures`、`academic aid`。
 - 数智东南个人消息走 `campus messages`，日程走 `campus schedule`，只汇报完成任务所需内容。
 - 预约先查资源、运行预约或取消预览并展示对象、时段及费用。仅在用户确认匹配的操作后加 `--confirm`。MCP（模型上下文协议）客户端以标准输入输出启动 `seu-cli mcp`。
 

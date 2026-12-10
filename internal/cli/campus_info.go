@@ -48,8 +48,6 @@ func addCampusInfo(root *cobra.Command, commands *registry) {
 	}
 	root.AddCommand(group)
 	addCampusMessages(group, commands)
-	addCampusMap(group, commands)
-	addCampusChargers(group, commands)
 	addCampusGuide(group, commands)
 	addCampusDorm(group, commands)
 

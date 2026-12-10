@@ -546,26 +546,6 @@
   },
   {
     "area": "administration",
-    "name": "校园地图",
-    "entry": "云游东南微信小程序",
-    "evidence": "cli_read",
-    "read": "按校区、类别和别名检索三校区地标，估算距离与用时。",
-    "commands": [
-      "seu-cli campus map"
-    ]
-  },
-  {
-    "area": "administration",
-    "name": "校内充电桩",
-    "entry": "云游东南微信小程序 / 数智东南 → 充电桩",
-    "evidence": "cli_read",
-    "read": "查找附近充电棚，配置实时来源后可查询空桩与提醒阈值。",
-    "commands": [
-      "seu-cli campus chargers"
-    ]
-  },
-  {
-    "area": "administration",
     "name": "生活指南",
     "entry": "校内服务指引 / SEU Wiki",
     "evidence": "cli_read",

@@ -147,23 +147,42 @@ func bookingReply(req bookingRequest, reply browserReply) result {
 	state := reply.state()
 	allowed := map[string]bool{
 		"booked": true, "cancelled": true, "slot_unavailable": true,
-		"login_required": true, "booking_unverified": true,
+		"captcha_required": true, "login_required": true, "booking_unverified": true,
 	}
 	if !allowed[state] || !bookingReplySafe(reply) {
 		state = "booking_unverified"
 	}
 	code := 0
-	if state == "slot_unavailable" || state == "login_required" || state == "booking_unverified" {
+	if state == "slot_unavailable" || state == "captcha_required" || state == "login_required" || state == "booking_unverified" {
 		code = 1
 	}
 	body := object{
 		"state": state, "service": req.Service, "action": req.Action,
 		"dry_run": false, "booking_preview": bookingPreview(req).body.(object)["booking_preview"],
 	}
-	if state == "login_required" {
+	if state == "login_required" || state == "captcha_required" {
 		var space int
 		if json.Unmarshal(reply["space"], &space) == nil && space > 0 {
 			body["space"] = space
+		}
+	}
+	if state == "captcha_required" {
+		body["hint"] = "该场馆预约需要人机/短信验证码，已为你保留浏览器窗口，请在页面内完成验证。"
+	}
+	if bookingReplySafe(reply) {
+		for _, key := range []string{"appointment_id", "audit_status", "reason"} {
+			var val string
+			if raw, ok := reply[key]; ok && json.Unmarshal(raw, &val) == nil && strings.TrimSpace(val) != "" {
+				body[key] = val
+			}
+		}
+		var followup bool
+		if raw, ok := reply["needs_followup"]; ok && json.Unmarshal(raw, &followup) == nil && followup {
+			body["needs_followup"] = true
+		}
+		var msgs []string
+		if raw, ok := reply["messages"]; ok && json.Unmarshal(raw, &msgs) == nil && len(msgs) > 0 {
+			body["messages"] = msgs
 		}
 	}
 	return result{code: code, body: body}
@@ -427,6 +446,7 @@ func addBookingCancel(group *cobra.Command, commands *registry, service string, 
 	var req bookingRequest
 	req.Service, req.Action = service, "cancel"
 	requiredString(cmd, "id", "预约 ID", &req.ID)
+	cmd.Flags().StringVar(&req.Reason, "reason", "", "取消原因（可选，默认「用户取消」）")
 	var confirmToken string
 	cmd.Flags().BoolVar(&req.Confirm, "confirm", false, "确认单次取消预约")
 	cmd.Flags().StringVar(&confirmToken, "confirm-token", "", "预演返回的确认令牌")

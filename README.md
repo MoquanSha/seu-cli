@@ -84,12 +84,8 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 
 | 想做的事 | 命令示例 |
 | --- | --- |
-| 找楼、食堂或充电棚 | `seu-cli campus map 老图` 或 `seu-cli campus map --near 桃园 --category dining --limit 3` |
-| 估算两点间通行时间 | `seu-cli campus map --near 纪忠楼 --to 李文正图书馆`，按直线距离估算步行和骑行时间，附导航链接 |
-| 看附近充电点及空位 | `seu-cli campus chargers --near 桃园`。配置 `SEU_CLI_CHARGER_API` 后可加 `--alert-min 2` 检查实时空位 |
 | 查服务电话、AED、快递、校园热点 | `seu-cli campus guide --section contacts`、`seu-cli campus guide --section hot` |
 | 查住宿办事路径、手机充值 | `seu-cli campus dorm`、`seu-cli recharge guide --amount 20` |
-| 读本科教务、导出日历 | `seu-cli academic timetable --level undergrad`、`seu-cli academic timetable-ics`。跑操体测、素质讲座、奖勤助贷分别见 `academic pe`、`academic suzhi-lectures`、`academic aid` |
 | 读数智东南消息和日程 | `seu-cli campus messages --course-only`、`seu-cli campus schedule` |
 | 一站式今日简报 | `seu-cli today --offline` 或 `seu-cli today`（汇总课表、充电桩、通知与消息）；支持 `--format human|json|compact` |
 | 偏好配置与凭据向导 | `seu-cli config init --campus 九龙湖 --dorm 桃园`、`seu-cli auth setup --check` |

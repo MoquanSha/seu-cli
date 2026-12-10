@@ -7,7 +7,7 @@ import (
 )
 
 func TestCatalog(t *testing.T) {
-	want := map[string]int{"academic": 20, "library": 11, "administration": 15, "identity": 6, "finance": 6}
+	want := map[string]int{"academic": 20, "library": 11, "administration": 13, "identity": 6, "finance": 6}
 	got := map[string]int{}
 	names := map[string]bool{}
 	var entries []catalogService

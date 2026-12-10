@@ -25,15 +25,14 @@ func shanghaiNow() time.Time {
 
 func addToday(root *cobra.Command, commands *registry) {
 	var offline bool
-	var campus, near, dateRaw, timetableFile string
+	var campus, dateRaw, timetableFile string
 	cmd := &cobra.Command{
 		Use:   "today",
-		Short: "一站式今日校园简报（今日课表、附近充电桩、通知讲座与桌面消息）",
+		Short: "一站式今日校园简报（今日课表、通知讲座与桌面消息）",
 		Args:  cobra.NoArgs,
 	}
 	cmd.Flags().BoolVar(&offline, "offline", false, "仅汇总本地与离线数据（<300ms，不触发浏览器或网络）")
 	cmd.Flags().StringVar(&campus, "campus", "", "校区（九龙湖|四牌楼|丁家桥，默认读取 config）")
-	cmd.Flags().StringVar(&near, "near", "", "常用地标/宿舍（如 桃园，默认读取 config）")
 	cmd.Flags().StringVar(&dateRaw, "date", "", "目标日期（YYYY-MM-DD 或 today/tomorrow/+Nd）")
 	cmd.Flags().StringVar(&timetableFile, "timetable-file", "", "可选本地课表 JSON 路径")
 	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
@@ -52,13 +51,6 @@ func addToday(root *cobra.Command, commands *registry) {
 		}
 		if resolvedCampus == "" {
 			resolvedCampus = "九龙湖"
-		}
-		resolvedNear := strings.TrimSpace(near)
-		if resolvedNear == "" {
-			resolvedNear = strings.TrimSpace(cfg.Dorm)
-		}
-		if resolvedNear == "" {
-			resolvedNear = "桃园"
 		}
 		now := shanghaiNow()
 		targetDate, err := resolveRelativeDate(dateRaw, now)
@@ -83,23 +75,6 @@ func addToday(root *cobra.Command, commands *registry) {
 		// 1. Offline: timetable cache
 		ttCourses, ttStatus, ttSummary := todayTimetableSection(timetableFile, weekday)
 		setSection("timetable", object{"status": ttStatus, "summary": ttSummary, "courses": ttCourses})
-
-		// 2. Offline: nearby EV chargers (top 3)
-		if pois, err := loadCampusPOIs(); err == nil {
-			rows := chargerDirectoryRows(pois, resolvedCampus)
-			if origin, err := resolveCampusPOI(pois, resolvedNear, resolvedCampus); err == nil {
-				sortChargersNear(rows, origin)
-			}
-			if len(rows) > 3 {
-				rows = rows[:3]
-			}
-			setSection("chargers", object{
-				"status":   "ok",
-				"mode":     "directory_only",
-				"summary":  fmt.Sprintf("%s 附近 %d 处充电棚", resolvedNear, len(rows)),
-				"stations": rows,
-			})
-		}
 
 		// 3. Offline: cached local notices/lectures
 		noticeItems, nSummary := todayLocalNoticesSection(5)
@@ -144,7 +119,6 @@ func addToday(root *cobra.Command, commands *registry) {
 			"date":     targetDate,
 			"weekday":  weekdayNames[weekday],
 			"campus":   resolvedCampus,
-			"near":     resolvedNear,
 			"sections": sections,
 		}}, nil
 	})

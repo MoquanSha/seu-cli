@@ -131,12 +131,3 @@ func TestClassrooms421CampusNetworkHint(t *testing.T) {
 	}
 }
 
-func TestHumanDistanceMRounding(t *testing.T) {
-	code, out, errOut := invoke("campus", "chargers", "--near", "桃园", "--limit", "1", "--format", "human")
-	if code != 0 {
-		t.Fatalf("exit=%d err=%s", code, errOut)
-	}
-	if strings.Contains(out, ".") {
-		t.Fatalf("expected rounded integer distance_m in human table, got:\n%s", out)
-	}
-}

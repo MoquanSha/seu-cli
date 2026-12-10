@@ -216,3 +216,87 @@ func TestBookingHardeningConflictLoginCancelTimetableAndToken(t *testing.T) {
 		t.Fatalf("expected 1 timetable conflict, got %v", withTT)
 	}
 }
+func TestSportsBookingReplyAndJSContract(t *testing.T) {
+	req := bookingRequest{Service: bookingServiceSports, Action: "book", Resource: "九龙湖羽毛球馆", Date: "2026-12-11", Start: "18:00", End: "19:00"}
+	booked := bookingReply(req, browserReply{
+		"state":          []byte(`"booked"`),
+		"appointment_id": []byte(`"APT-123"`),
+		"audit_status":   []byte(`"2"`),
+		"needs_followup": []byte(`true`),
+		"messages":       []byte(`["预约成功"]`),
+	})
+	if booked.code != 0 {
+		t.Fatalf("expected code 0, got %d", booked.code)
+	}
+	bbody := booked.body.(object)
+	if bbody["state"] != "booked" || bbody["appointment_id"] != "APT-123" || bbody["needs_followup"] != true {
+		t.Fatalf("unexpected booked body: %v", bbody)
+	}
+
+	captcha := bookingReply(req, browserReply{"state": []byte(`"captcha_required"`), "space": []byte(`7`)})
+	if captcha.code != 1 || captcha.body.(object)["state"] != "captcha_required" || captcha.body.(object)["space"] != 7 {
+		t.Fatalf("unexpected captcha body: %v", captcha)
+	}
+
+	// Verify browser/booking.js contract in node:vm without real network calls.
+	src, err := os.ReadFile(filepath.Join("browser", "booking.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsHarness := `
+const vm = require("node:vm");
+async function runCase(req, mockGql) {
+  let handedOff = false;
+  let emitted = null;
+  const store = { "oidc.user:test": JSON.stringify({ access_token: "tok", profile: { account: "213000", name: "测试", deptCode: "01" } }) };
+  const page = {
+    goto: async () => {},
+    evaluate: async (fn, arg) => await fn(arg),
+  };
+  const task = { spaceId: 1, pages: async () => [page], handOff: async () => { handedOff = true; } };
+  const ctx = {
+    input: { request: req },
+    open: async () => false,
+    atLogin: async () => false,
+    lookupTask: async () => ({ task, newSpace: false }),
+    location: { origin: "https://dndxyyg.seu.edu.cn", pathname: "/yy-sys/pc/home", href: "https://dndxyyg.seu.edu.cn/yy-sys/pc/home" },
+    localStorage: { length: 1, key: i => Object.keys(store)[i] || null, getItem: k => store[k] || null },
+    fetch: async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      const reply = await mockGql(body.query, body.variables);
+      return { status: 200, ok: true, json: async () => reply };
+    },
+    console: { log: line => { if (line.startsWith("SEU_CLI_RESULT ")) emitted = JSON.parse(line.slice(15)); } },
+    JSON, Object, Array, String, Number, Boolean, Date, RegExp, Promise,
+  };
+  vm.runInNewContext("(async () => {" + process.env.BOOKING_SRC + "})()", ctx);
+  await new Promise(r => setTimeout(r, 40));
+  return { emitted, handedOff };
+}
+(async () => {
+  const mk = (overrides={}) => async (q) => {
+    if (q.includes("findResourcesAllByAccount")) return { data: { findResourcesAllByAccount: { edges: [{ node: { id: "r1", name: "九龙湖羽毛球馆" } }] } } };
+    if (q.includes("findResourcesTimeSlotByResourcesIdAndDate")) return { data: { findResourcesTimeSlotByResourcesIdAndDate: [{ id: "s1", start_time: "18:00", end_time: "19:00", canAppointmentNumber: 1 }] } };
+    if (q.includes("checkResourceTimeSlotCapacity")) return overrides.cap || { data: { checkResourceTimeSlotCapacity: { code: "0", messages: [] } } };
+    if (q.includes("saveAppointmentInformationAll")) return overrides.save || { data: { saveAppointmentInformationAll: { code: "0", appointmentId: "APT-9", auditStatus: "2", messages: ["成功"] } } };
+    if (q.includes("updateAppointmentInformationState")) return overrides.cancel || { data: { updateAppointmentInformationState: { errcode: "0", msg: "ok" } } };
+    throw new Error("unexpected query: " + q);
+  };
+  const r1 = await runCase({ service: "体育场馆", action: "book", resource: "九龙湖羽毛球馆", date: "2026-12-11", start: "18:00", end: "19:00", confirm: true }, mk());
+  if (r1.emitted?.state !== "booked" || r1.emitted?.appointment_id !== "APT-9") throw new Error("book failed: " + JSON.stringify(r1));
+  const r2 = await runCase({ service: "体育场馆", action: "book", resource: "九龙湖羽毛球馆", date: "2026-12-11", start: "18:00", end: "19:00", confirm: true }, mk({ cap: { data: { checkResourceTimeSlotCapacity: { code: "1", messages: ["已约满"] } } } }));
+  if (r2.emitted?.state !== "slot_unavailable") throw new Error("slot_unavailable failed: " + JSON.stringify(r2));
+  const r3 = await runCase({ service: "体育场馆", action: "book", resource: "九龙湖羽毛球馆", date: "2026-12-11", start: "18:00", end: "19:00", confirm: true }, mk({ save: { data: { saveAppointmentInformationAll: { code: "-1", messages: ["请输入验证码"] } } } }));
+  if (r3.emitted?.state !== "captcha_required" || !r3.handedOff) throw new Error("captcha failed: " + JSON.stringify(r3));
+  const r4 = await runCase({ service: "体育场馆", action: "cancel", id: "APT-9", reason: "改期", confirm: true }, mk());
+  if (r4.emitted?.state !== "cancelled" || r4.emitted?.appointment_id !== "APT-9") throw new Error("cancel failed: " + JSON.stringify(r4));
+  console.log("JS_CONTRACT_OK");
+})().catch(e => { console.error(e); process.exit(1); });
+`
+	cmd := exec.Command("node", "-e", jsHarness)
+	cmd.Env = append(os.Environ(), "BOOKING_SRC="+string(src))
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "JS_CONTRACT_OK") {
+		t.Fatalf("booking.js contract test failed: err=%v out=%s", err, string(out))
+	}
+}

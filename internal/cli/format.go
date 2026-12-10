@@ -98,10 +98,6 @@ func writeHuman(w io.Writer, value any) error {
 		fmt.Fprintf(tw, "下一步:\t%s\n", nextCmd)
 	}
 	switch {
-	case m["places"] != nil:
-		renderTableFromMaps(tw, m["places"], []string{"name", "campus", "category", "distance_m", "note"}, []string{"名称", "校区", "类别", "距离(m)", "说明"})
-	case m["stations"] != nil:
-		renderTableFromMaps(tw, m["stations"], []string{"name", "campus", "distance_m", "available", "total"}, []string{"充电棚", "校区", "距离(m)", "空桩", "总桩"})
 	case m["courses"] != nil:
 		renderTableFromMaps(tw, m["courses"], []string{"course_name", "teacher", "location", "weekday", "weeks_text"}, []string{"课程", "教师", "地点", "星期", "周次"})
 	case m["exams"] != nil:
@@ -169,12 +165,6 @@ func renderTableFromMaps(tw *tabwriter.Writer, raw any, cols, headers []string) 
 		vals := make([]string, len(cols))
 		for i, c := range cols {
 			if v, exists := row[c]; exists && v != nil {
-				if c == "distance_m" {
-					if num, ok := v.(float64); ok {
-						vals[i] = fmt.Sprintf("%.0f", num)
-						continue
-					}
-				}
 				vals[i] = fmt.Sprint(v)
 			} else {
 				vals[i] = "-"

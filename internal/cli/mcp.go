@@ -35,13 +35,12 @@ type mcpGroupDef struct {
 var mcpDomainGroups = []mcpGroupDef{
 	{
 		Name:        "seu_academic",
-		Description: "教务/课表/成绩/考试/日历/跑操/奖助。常用: timetable(level,term,week,ics,term-start), grades(level,term), exams(level), timetable_ics(input,output,term-start), pe, suzhi_lectures, aid。",
-		ActionOrder: []string{"timetable", "exams", "grades", "timetable_ics", "pe", "suzhi_lectures", "aid", "lectures", "certificates", "graduation_guides"},
+		Description: "教务/课表/成绩/考试/跑操/奖助。常用: timetable(level,term,week), grades(level,term), exams(level), pe, suzhi_lectures, aid。",
+		ActionOrder: []string{"timetable", "exams", "grades", "pe", "suzhi_lectures", "aid", "lectures", "certificates", "graduation_guides"},
 		Actions: map[string]string{
 			"timetable":         "seu_academic_timetable",
 			"exams":             "seu_academic_exams",
 			"grades":            "seu_grades",
-			"timetable_ics":     "seu_academic_timetable_ics",
 			"pe":                "seu_academic_pe",
 			"suzhi_lectures":    "seu_academic_suzhi_lectures",
 			"aid":               "seu_academic_aid",
@@ -53,11 +52,9 @@ var mcpDomainGroups = []mcpGroupDef{
 	},
 	{
 		Name:        "seu_campus",
-		Description: "三校区地图/充电桩/生活指南/消息/日程/校历。常用: map(keyword,campus,near,to,category), chargers(near,campus,alert-min), guide(keyword,section,live), messages(filter,course-only,notices-only,limit), schedule, calendar(year), dorm, shuttle, services, catalog。",
-		ActionOrder: []string{"map", "chargers", "guide", "dorm", "messages", "schedule", "calendar", "shuttle", "services", "catalog"},
+		Description: "校园生活指南/宿舍/消息/日程/校历/班车/服务目录。常用: guide(keyword,section,live), messages(filter,course-only,notices-only,limit), schedule, calendar(year), dorm, shuttle, services, catalog。",
+		ActionOrder: []string{"guide", "dorm", "messages", "schedule", "calendar", "shuttle", "services", "catalog"},
 		Actions: map[string]string{
-			"map":      "seu_campus_map",
-			"chargers": "seu_campus_chargers",
 			"guide":    "seu_campus_guide",
 			"dorm":     "seu_campus_dorm",
 			"messages": "seu_campus_messages",

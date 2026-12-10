@@ -49,8 +49,6 @@ var integrations = []integration{
 	{"素质讲座", "", []string{"seu-cli academic suzhi-lectures"}, "查看本科素质讲座入口及公开公告。"},
 	{"我的奖勤助贷", "", []string{"seu-cli academic aid"}, "查看本科奖勤助贷入口与查询指引。"},
 	{"数智东南消息/日程", "", []string{"seu-cli campus messages", "seu-cli campus schedule"}, "通过客户端可访问性界面查询当前账号可见的消息、通知与日程。"},
-	{"校园地图", "", []string{"seu-cli campus map"}, "按校区、类别和别名检索三校区地标，估算距离与用时。"},
-	{"校内充电桩", "", []string{"seu-cli campus chargers"}, "查找附近充电棚，配置实时来源后可查询空桩与提醒阈值。"},
 	{"生活指南", "", []string{"seu-cli campus guide"}, "检索常用电话、AED 和快递指引，查询 SEU Wiki 条目与热点。"},
 	{"学生公寓", "", []string{"seu-cli campus dorm"}, "提供宿舍电费、住宿管理和归寝入口指引。"},
 	{"预约系统", "", []string{"seu-cli classrooms find", "seu-cli library rooms"}, "查找空闲教室和研修间，使用对应预约子命令预览操作。"},
