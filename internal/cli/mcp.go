@@ -23,20 +23,21 @@ type rpcRequest struct {
 }
 
 type mcpGroupDef struct {
-	Name        string
-	Description string
-	Actions     map[string]string
-	ActionOrder []string
-	ReadOnly    bool
-	Destructive bool
-	OpenWorld   bool
+	Name           string
+	Description    string
+	Actions        map[string]string
+	ActionOrder    []string
+	ActionDefaults map[string]object
+	ReadOnly       bool
+	Destructive    bool
+	OpenWorld      bool
 }
 
 var mcpDomainGroups = []mcpGroupDef{
 	{
 		Name:        "seu_academic",
-		Description: "教务/课表/成绩/考试/跑操/奖助。常用: timetable(level,term,week), grades(level,term), exams(level), pe, suzhi_lectures, aid。",
-		ActionOrder: []string{"timetable", "exams", "grades", "pe", "suzhi_lectures", "aid", "lectures", "certificates", "graduation_guides"},
+		Description: "教务/课表/成绩/考试/跑操/奖助(支持本科与研究生)。常用: timetable(level,term,week), grades(level,term), exams(level), pe, suzhi_lectures, aid, lectures, certificate_types, degree_progress, blind_review。",
+		ActionOrder: []string{"timetable", "exams", "grades", "pe", "suzhi_lectures", "aid", "lectures", "certificate_types", "degree_progress", "blind_review"},
 		Actions: map[string]string{
 			"timetable":         "seu_academic_timetable",
 			"exams":             "seu_academic_exams",
@@ -45,14 +46,15 @@ var mcpDomainGroups = []mcpGroupDef{
 			"suzhi_lectures":    "seu_academic_suzhi_lectures",
 			"aid":               "seu_academic_aid",
 			"lectures":          "seu_academic_lectures",
-			"certificates":      "seu_academic_certificates",
-			"graduation_guides": "seu_academic_graduation_guides",
+			"certificate_types": "seu_academic_certificate_types",
+			"degree_progress":   "seu_academic_degree_progress",
+			"blind_review":      "seu_academic_blind_review",
 		},
 		ReadOnly: true, OpenWorld: true,
 	},
 	{
 		Name:        "seu_campus",
-		Description: "校园生活指南/宿舍/消息/日程/校历/班车/服务目录。常用: guide(keyword,section,live), messages(filter,course-only,notices-only,limit), schedule, calendar(year), dorm, shuttle, services, catalog。",
+		Description: "校园指南/宿舍/消息/日程/校历/班车/服务目录。常用: guide(keyword,section,live), messages(filter,limit), schedule, calendar(year), dorm, shuttle, services, catalog。",
 		ActionOrder: []string{"guide", "dorm", "messages", "schedule", "calendar", "shuttle", "services", "catalog"},
 		Actions: map[string]string{
 			"guide":    "seu_campus_guide",
@@ -68,88 +70,102 @@ var mcpDomainGroups = []mcpGroupDef{
 	},
 	{
 		Name:        "seu_card_finance",
-		Description: "一卡通余额/消费/充值指引/校园网/财务。常用: balance(item), spending(from,to), recharge_guide(amount), recharge_status, network, finance_income, finance_tuition, finance_subsidies, finance_reimburse。",
-		ActionOrder: []string{"balance", "spending", "recharge_status", "recharge_open", "recharge_alert", "recharge_guide", "network", "finance_income", "finance_tuition", "finance_subsidies", "finance_reimburse"},
+		Description: "一卡通/消费/充值/校园网/财务。常用: balance(account), spending(from,to), recharge_status, recharge_guide(amount), network_summary, network_bills, network_topups, finance_bills, finance_invoices, finance_projects, finance_reimbursements, finance_remuneration。",
+		ActionOrder: []string{"balance", "spending", "recharge_status", "recharge_open", "recharge_alert", "recharge_guide", "network_summary", "network_bills", "network_topups", "finance_bills", "finance_invoices", "finance_projects", "finance_reimbursements", "finance_remuneration"},
 		Actions: map[string]string{
-			"balance":           "seu_balance",
-			"spending":          "seu_spending",
-			"recharge_status":   "seu_recharge_status",
-			"recharge_open":     "seu_recharge_open",
-			"recharge_alert":    "seu_recharge_alert",
-			"recharge_guide":    "seu_recharge_guide",
-			"network":           "seu_network",
-			"finance_income":    "seu_finance_income",
-			"finance_tuition":   "seu_finance_tuition",
-			"finance_subsidies": "seu_finance_subsidies",
-			"finance_reimburse": "seu_finance_reimburse",
+			"balance":                "seu_balance",
+			"spending":               "seu_spending",
+			"recharge_status":        "seu_recharge_status",
+			"recharge_open":          "seu_recharge_open",
+			"recharge_alert":         "seu_recharge_alert",
+			"recharge_guide":         "seu_recharge_guide",
+			"network_summary":        "seu_network_summary",
+			"network_bills":          "seu_network_bills",
+			"network_topups":         "seu_network_topups",
+			"finance_bills":          "seu_finance_bills",
+			"finance_invoices":       "seu_finance_invoices",
+			"finance_projects":       "seu_finance_projects",
+			"finance_reimbursements": "seu_finance_reimbursements",
+			"finance_remuneration":   "seu_finance_remuneration",
 		},
-		ReadOnly: true, OpenWorld: true,
+		ReadOnly: false, Destructive: false, OpenWorld: true,
 	},
 	{
 		Name:        "seu_booking",
-		Description: "图书馆/体育馆/空教室/活动预约(默认离线预演,加confirm提交)。常用: library_book(campus,area,room,date,start,end,confirm), library_cancel(id,confirm), sports_book(resource,date,start,end,confirm), classrooms_find(campus,building,date,start,end,seats), activities_book(id,confirm)。",
-		ActionOrder: []string{"library_book", "library_cancel", "library_seats", "sports_book", "sports_cancel", "sports_resources", "sports_slots", "sports_appointments", "classrooms_find", "classrooms_book", "classrooms_tree", "activities_book", "activities_list"},
+		Description: "图书馆/体育馆/空教室/二课查询与预约(默认离线预演,加confirm提交)。常用: library_rooms, library_loans, library_book, sports_resources, sports_slots(resource,date), sports_appointments, sports_book, classrooms_find, activities_list, activities_book。",
+		ActionOrder: []string{"library_rooms", "library_loans", "library_book", "library_cancel", "sports_resources", "sports_slots", "sports_appointments", "sports_book", "sports_cancel", "classrooms_find", "classrooms_book", "classrooms_tree", "activities_list", "activities_book"},
 		Actions: map[string]string{
+			"library_rooms":       "seu_library_rooms",
+			"library_loans":       "seu_library_loans",
 			"library_book":        "seu_library_book",
 			"library_cancel":      "seu_library_cancel",
-			"library_seats":       "seu_library_seats",
+			"sports_resources":    "seu_sports",
+			"sports_slots":        "seu_sports",
+			"sports_appointments": "seu_sports",
 			"sports_book":         "seu_sports_book",
 			"sports_cancel":       "seu_sports_cancel",
-			"sports_resources":    "seu_sports_resources",
-			"sports_slots":        "seu_sports_slots",
-			"sports_appointments": "seu_sports_appointments",
 			"classrooms_find":     "seu_classrooms_find",
 			"classrooms_book":     "seu_classrooms_book",
 			"classrooms_tree":     "seu_classrooms",
-			"activities_book":     "seu_activities_book",
 			"activities_list":     "seu_activities",
+			"activities_book":     "seu_activities_book",
+		},
+		ActionDefaults: map[string]object{
+			"sports_resources": {"resources": true},
 		},
 		ReadOnly: false, Destructive: true, OpenWorld: true,
 	},
 	{
 		Name:        "seu_notices",
-		Description: "公开通知与讲座抓取/检索(无需登录)。actions: list(category,keyword,limit), fetch(category,source,limit), sync, sources(category), status。",
-		ActionOrder: []string{"list", "fetch", "sync", "sources", "status"},
+		Description: "公开通知与讲座抓取/检索(无需登录)。actions: list(category,keyword,limit), fetch(category,source,limit), sync, sources(keyword), digest(category,limit)。",
+		ActionOrder: []string{"list", "fetch", "sync", "sources", "digest"},
 		Actions: map[string]string{
 			"list":    "seu_notices_list",
 			"fetch":   "seu_notices_fetch",
 			"sync":    "seu_notices_sync",
 			"sources": "seu_notices_sources",
-			"status":  "seu_notices_status",
+			"digest":  "seu_notices_digest",
 		},
-		ReadOnly: true, OpenWorld: true,
+		ReadOnly: false, Destructive: false, OpenWorld: true,
 	},
 	{
 		Name:        "seu_portal_repair",
-		Description: "办事大厅/报修/本科评教查询。actions: portal_apps(keyword), portal_application(keyword), portal_tasks, repair_list, repair_detail(id), repair_prepare, evaluation。",
-		ActionOrder: []string{"portal_apps", "portal_application", "portal_tasks", "repair_list", "repair_detail", "repair_prepare", "evaluation"},
+		Description: "办事大厅/报修/评教。actions: portal_apps(keyword), portal_application(name,source), portal_tasks, repair_schema, repair_draft, repair_open, repair_history, repair_detail(code), repair_prepare, evaluation。",
+		ActionOrder: []string{"portal_apps", "portal_application", "portal_tasks", "repair_schema", "repair_draft", "repair_open", "repair_history", "repair_detail", "repair_prepare", "evaluation"},
 		Actions: map[string]string{
 			"portal_apps":        "seu_portal_apps",
 			"portal_application": "seu_portal_application",
 			"portal_tasks":       "seu_portal_tasks",
-			"repair_list":        "seu_repair_list",
+			"repair_schema":      "seu_repair_schema",
+			"repair_draft":       "seu_repair_draft",
+			"repair_open":        "seu_repair_open",
+			"repair_history":     "seu_repair_history",
 			"repair_detail":      "seu_repair_detail",
 			"repair_prepare":     "seu_repair_prepare",
 			"evaluation":         "seu_evaluation",
 		},
-		ReadOnly: true, OpenWorld: true,
+		ReadOnly: false, Destructive: false, OpenWorld: true,
 	},
 	{
 		Name:        "seu_session",
-		Description: "环境诊断与统一认证会话管理。actions: doctor, login(auto,service), session, logout, list。",
-		ActionOrder: []string{"doctor", "login", "session", "logout", "list"},
+		Description: "环境诊断/登录会话/本地配置与凭据。actions: doctor, login(auto,service), session, logout, services, config_init, config_get, config_set, auth_setup。",
+		ActionOrder: []string{"doctor", "login", "session", "logout", "services", "config_init", "config_get", "config_set", "auth_setup"},
 		Actions: map[string]string{
-			"doctor":  "seu_doctor",
-			"login":   "seu_login",
-			"session": "seu_session",
-			"logout":  "seu_logout",
-			"list":    "seu_list",
+			"doctor":      "seu_doctor",
+			"login":       "seu_login",
+			"session":     "seu_session",
+			"logout":      "seu_logout",
+			"services":    "seu_services",
+			"config_init": "seu_config_init",
+			"config_get":  "seu_config_get",
+			"config_set":  "seu_config_set",
+			"auth_setup":  "seu_auth_setup",
 		},
 		ReadOnly: false, Destructive: true, OpenWorld: true,
 	},
 	{
 		Name:        "seu_briefing",
-		Description: "每日校园简报与命令自检。actions: today(offline,campus,near,date), schema(command)。",
+		Description: "每日校园简报与命令自检。actions: today(offline,campus,date), schema(command)。",
 		ActionOrder: []string{"today", "schema"},
 		Actions: map[string]string{
 			"today":  "seu_today",
@@ -159,12 +175,12 @@ var mcpDomainGroups = []mcpGroupDef{
 	},
 	{
 		Name:        "seu_discover",
-		Description: "按需查询任意命令完整参数 Schema 或服务目录。actions: schema(command), list, catalog(keyword)。",
-		ActionOrder: []string{"schema", "list", "catalog"},
+		Description: "按需查询任意命令完整参数 Schema 或服务目录。actions: schema(command), services(name), catalog(keyword)。",
+		ActionOrder: []string{"schema", "services", "catalog"},
 		Actions: map[string]string{
-			"schema":  "seu_schema",
-			"list":    "seu_list",
-			"catalog": "seu_catalog",
+			"schema":   "seu_schema",
+			"services": "seu_services",
+			"catalog":  "seu_catalog",
 		},
 		ReadOnly: true, OpenWorld: false,
 	},
@@ -250,7 +266,11 @@ func serveMCPWithMode(ctx context.Context, input io.Reader, output io.Writer, co
 			if params.ProtocolVersion == "2024-11-05" || params.ProtocolVersion == "2025-03-26" {
 				version = params.ProtocolVersion
 			}
-			value = object{"protocolVersion": version, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "seu-cli", "version": Version}, "instructions": "通过工具访问 seu-cli 命令。需要某命令完整参数时调用 seu_discover(action=schema)。"}
+			instructions := "通过分组工具访问 seu-cli 命令。需要某命令完整参数时调用 seu_discover(action=schema)。"
+			if flat {
+				instructions = "通过平铺工具访问 seu-cli 命令。需要某命令完整参数时调用 seu_schema。"
+			}
+			value = object{"protocolVersion": version, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "seu-cli", "version": Version}, "instructions": instructions}
 		case "ping":
 			value = object{}
 		case "tools/list":
@@ -440,6 +460,13 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]c
 		}
 		targetName = mapped
 		merged := map[string]json.RawMessage{}
+		if defaults, hasDefaults := group.ActionDefaults[action]; hasDefaults {
+			for k, v := range defaults {
+				if encoded, err := json.Marshal(v); err == nil {
+					merged[k] = encoded
+				}
+			}
+		}
 		for k, v := range p.Arguments {
 			if k != "action" && k != "params" {
 				merged[k] = v

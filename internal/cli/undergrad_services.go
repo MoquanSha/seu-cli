@@ -15,7 +15,7 @@ import (
 //go:embed browser/undergrad_academic.js
 var readUndergradAcademicScript string
 
-var academicTermPattern = regexp.MustCompile(`^\d{4}-\d{4}-[12]$`)
+var academicTermPattern = regexp.MustCompile(`^\d{4}-\d{4}-[123]$`)
 
 func bindAcademicLevel(cmd *cobra.Command) *string {
 	level := "auto"
@@ -35,7 +35,7 @@ func bindAcademicLevel(cmd *cobra.Command) *string {
 
 func validateTermFlag(term string) error {
 	if strings.TrimSpace(term) != "" && !academicTermPattern.MatchString(term) {
-		return errors.New("--term 格式应为 YYYY-YYYY-1 或 YYYY-YYYY-2")
+		return errors.New("--term 格式应为 YYYY-YYYY-1、YYYY-YYYY-2 或 YYYY-YYYY-3（1=暑期短学期，2=秋季，3=春季）")
 	}
 	return nil
 }

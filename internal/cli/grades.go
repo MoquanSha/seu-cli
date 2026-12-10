@@ -100,14 +100,14 @@ func unverifiedGrades(reason string) result {
 func addGrades(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{
 		Use:   "grades",
-		Short: "查询研究生成绩、学分与规格化平均成绩（只读）",
+		Short: "查询本科与研究生成绩及学分汇总（支持 --level auto|undergrad|grad）",
 		Args:  cobra.NoArgs,
 	}
 	var session sessionFlags
 	session.bind(cmd, "研究生成绩")
 	level := bindAcademicLevel(cmd)
 	var term string
-	cmd.Flags().StringVar(&term, "term", "", "按学期筛选本科成绩，例如 2026-2027-1")
+	cmd.Flags().StringVar(&term, "term", "", "按学期筛选本科成绩，例如 2025-2026-3（1=暑期短学期，2=秋，3=春）")
 	previousPreRun := cmd.PreRunE
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if previousPreRun != nil {

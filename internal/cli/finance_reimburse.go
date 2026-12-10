@@ -94,6 +94,12 @@ func reimburseLookup(cmd *cobra.Command, input object) (result, error) {
 	_ = json.Unmarshal(reply["new_space"], &newSpace)
 	delete(reply, "new_space")
 	if !slices.Contains(reimburseVerifiedStates, reply.state()) {
+		if _, hasHint := reply["hint"]; !hasHint {
+			hint := reimburseFailureHint(reply.state())
+			if raw, err := json.Marshal(hint); err == nil {
+				reply["hint"] = raw
+			}
+		}
 		return reply.result("ok"), nil
 	}
 	body, err := reimburseDecode(reply)
@@ -107,7 +113,14 @@ func reimburseLookup(cmd *cobra.Command, input object) (result, error) {
 	if newSpace {
 		finishLookup(cmd.Context(), reply)
 	}
-	return reply.result("ok"), nil
+	if reply.state() == "no_records" {
+		if _, hasHint := reply["hint"]; !hasHint {
+			if raw, err := json.Marshal("当前账号在财务处综合信息平台暂无相关记录（正常空态）。"); err == nil {
+				reply["hint"] = raw
+			}
+		}
+	}
+	return reply.result("ok", "no_records"), nil
 }
 
 func reimburseDecode(reply browserReply) (map[string]any, error) {
@@ -340,4 +353,17 @@ func reimburseTableVerified(command, view string, table map[string]any) error {
 		}
 	}
 	return nil
+}
+
+func reimburseFailureHint(state string) string {
+	switch state {
+	case "login_required", "login_pending":
+		return "请先运行 seu-cli login 完成校园统一认证登录。"
+	case "frame_not_loaded", "table_not_found", "browser_timeout":
+		return "财务处综合信息平台加载较慢或当前账号未开通该菜单模块（本科生通常无经费/报销/酬金记录）；请确认校园网/VPN 后重试。"
+	case "menu_item_not_found":
+		return "当前账号在财务处综合信息平台未看到该功能菜单（通常仅教职工或已开通权限账号可见）。"
+	default:
+		return "财务处综合信息平台返回状态 " + state + "，可先运行 seu-cli finance bills 查询缴费与票据。"
+	}
 }

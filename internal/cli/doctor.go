@@ -16,9 +16,9 @@ import (
 func addDoctor(root *cobra.Command, commands *registry) {
 	commands.add(root, &cobra.Command{
 		Use:   "doctor",
-		Short: "检查 ego-browser、数智东南工作台和校园统一认证会话",
-		Long: `检查 ego-browser、数智东南工作台和校园统一认证会话。
-ego_browser 的 discoverable 表示找到了可执行文件。
+		Short: "检查浏览器后端（Chrome / 可选 ego-browser）、数智东南桌面端和校园统一认证会话",
+		Long: `检查浏览器后端（默认优先使用本机 Chrome/Edge，ego-browser 为可选后端）、数智东南桌面端和校园统一认证会话。
+browser_backend 报告当前生效后端；若 Chrome 可用，ego_browser 显示 not_found 可安全忽略。
 seu_campus 的 workbench_readable 表示读到了当前工作台分类。
 在非 macOS 平台上，seu_campus 的 unsupported_platform 表示实时工作台需要 macOS。
 campus_session 只读报告校园统一认证会话：ok 表示可用，login_required 表示停在登录页，

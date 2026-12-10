@@ -1175,7 +1175,7 @@ const doc = frameDoc("/WF_YB6/main2.jsp", [
   el("div", { class: "ui-jqgrid-emptytext" }, [], "没有数据"),
 ]);
 installPlatform({ WF_YB6: { src: "/WF_YB6/main2.jsp", doc } });`,
-			[]string{"finance", "reimbursements"}, 1, "no_records"},
+			[]string{"finance", "reimbursements"}, 0, "no_records"},
 		{"经费余额", "projects", `
 const doc = frameDoc("/WF_CWBS/main2.jsp", [jqgrid({ headers: projectHeaders, rows: projectRows })]);
 installPlatform({ WF_CWBS: { src: "/WF_CWBS/main2.jsp", doc } });`,
@@ -1411,7 +1411,7 @@ func TestReimburseFailureStatesPassThrough(t *testing.T) {
 // 核验通过的状态：只有 ok 退出码 0，no_records 带着核验过的结构但仍是非零。
 func TestReimburseNoRecordsIsVerifiedButNotSuccess(t *testing.T) {
 	stubReimburseBrowser(t, reimburseReply(t, "reimbursements", "reimbursements", 0))
-	reply := readResult(t, 1, "finance", "reimbursements")
+	reply := readResult(t, 0, "finance", "reimbursements")
 	if reply["state"] != "no_records" {
 		t.Fatalf("空表要如实报 no_records：%v", reply)
 	}
@@ -1432,7 +1432,7 @@ func TestReimburseHistoryAndRemunerationArePositional(t *testing.T) {
 		t.Fatalf("历史报销单的列名未实测：%v", table)
 	}
 	stubReimburseBrowser(t, reimburseReply(t, "remuneration", "remuneration", 0))
-	empty := readResult(t, 1, "finance", "remuneration")
+	empty := readResult(t, 0, "finance", "remuneration")
 	if empty["state"] != "no_records" {
 		t.Fatalf("酬金空表：%v", empty)
 	}

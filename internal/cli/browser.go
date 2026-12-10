@@ -343,8 +343,19 @@ func addBalance(root *cobra.Command, commands *registry) {
 		var newSpace bool
 		_ = json.Unmarshal(reply["new_space"], &newSpace)
 		delete(reply, "new_space")
+		requestedAccount, _ := input["account"].(string)
+		reply = maybeFallbackCardBalance(cmd, session, requestedAccount, reply)
 		if newSpace && reply.state() == "ok" {
 			finishLookup(cmd.Context(), reply)
+		}
+		if reply.state() != "ok" {
+			if _, hasHint := reply["hint"]; !hasHint {
+				if h := balanceFailureHint(reply.state()); h != "" {
+					if raw, err := json.Marshal(h); err == nil {
+						reply["hint"] = raw
+					}
+				}
+			}
 		}
 		return reply.result("ok"), nil
 	}, account)

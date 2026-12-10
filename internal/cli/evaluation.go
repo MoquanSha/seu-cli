@@ -85,6 +85,20 @@ func addEvaluation(root *cobra.Command, commands *registry) {
 			if newSpace && !slices.Contains(evaluationKeepSpaceStates, state) {
 				finishLookup(cmd.Context(), reply)
 			}
+			if _, hasHint := reply["hint"]; !hasHint {
+				hint := ""
+				switch state {
+				case "grant_ambiguous":
+					hint = "当前账号在评教系统存在多条身份授权组（如本研一体化与本科生身份组），CLI 无法自动代选角色；请先在浏览器打开评教页手动选定身份组后重试。"
+				case "login_required", "login_pending":
+					hint = "请先运行 seu-cli login 完成校园统一认证登录。"
+				default:
+					hint = "本科评教页面暂未就绪（" + state + "）；可先运行 seu-cli session 检查会话，或在浏览器打开 " + evaluationEntry + " 确认。"
+				}
+				if raw, err := json.Marshal(hint); err == nil {
+					reply["hint"] = raw
+				}
+			}
 			return reply.result("ok"), nil
 		}
 		if err := evaluationVerified(reply, state); err != nil {

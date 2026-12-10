@@ -66,7 +66,9 @@ func addLogin(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "打开统一认证登录页，由用户自己完成登录",
-		Long:  `Manual login opens the campus sign-in page. With --auto, credentials are read from macOS Keychain, Windows Credential Manager, or Linux secret-tool. On Windows, use cmdkey /generic:seu-sso /user:<campus-id> /pass to store a credential. Passwords are only entered into the page and never written to stdout, process arguments, or logs.`,
+		Long: `手动登录会打开东南大学统一身份认证页面，由本人在浏览器中完成登录。
+使用 --auto 时，将从本机安全凭据库读取账号密码（macOS 钥匙串 / Windows 凭据管理器 / Linux secret-tool），
+可先运行 seu-cli auth setup 进行向导配置。密码仅用于填入登录页，绝不输出到标准输出、命令行参数或日志。`,
 		Args:  cobra.NoArgs,
 	}
 	var session sessionFlags
@@ -74,7 +76,7 @@ func addLogin(root *cobra.Command, commands *registry) {
 	var auto bool
 	var service string
 	var waitLogin bool
-	cmd.Flags().BoolVar(&auto, "auto", false, "Automatically sign in using local credentials")
+	cmd.Flags().BoolVar(&auto, "auto", false, "使用本机安全凭据库（钥匙串/凭据管理器）自动登录")
 	cmd.Flags().BoolVar(&waitLogin, "wait", false, "交互终端下等待用户完成登录提示")
 	cmd.Flags().StringVar(&service, "service", keychainService(), "钥匙串条目名，仅 --auto 使用")
 	preRun := cmd.PreRunE

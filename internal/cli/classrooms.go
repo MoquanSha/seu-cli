@@ -259,7 +259,7 @@ func classroomsFinish(cmd *cobra.Command, reply browserReply) {
 func addClassrooms(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{
 		Use:   "classrooms",
-		Short: "查询教室占用与可借情况（只读）",
+		Short: "查询教室占用、推荐空闲教室与预演教室借用申请",
 		Args:  cobra.NoArgs,
 	}
 	var campus, building, date string
@@ -336,20 +336,8 @@ func addClassrooms(root *cobra.Command, commands *registry) {
 		state := reply.state()
 		classroomsFinish(cmd, reply)
 		if !slices.Contains(classroomsVerifiedStates, state) {
-			if state == "response_unverified" {
-				var status int
-				if raw, ok := reply["status"]; ok && json.Unmarshal(raw, &status) == nil && status == 421 {
-					annotated := object{
-						"state":  state,
-						"status": 421,
-						"reason": "campus_network_required",
-						"hint":   "教室查借系统（its.seu.edu.cn）仅限校园网或东南大学 VPN 访问（HTTP 421）；请连接校园网或 SEU VPN 后重试。",
-					}
-					if rawSpace, ok := reply["space"]; ok {
-						annotated["space"] = rawSpace
-					}
-					return result{body: annotated}, nil
-				}
+			if res, ok := classrooms421HintResult(reply); ok {
+				return res, nil
 			}
 			return reply.result("ok"), nil
 		}
@@ -381,4 +369,24 @@ func addClassrooms(root *cobra.Command, commands *registry) {
 		}
 		return result{body: report}, nil
 	})
+}
+
+func classrooms421HintResult(reply browserReply) (result, bool) {
+	if reply.state() != "response_unverified" {
+		return result{}, false
+	}
+	var status int
+	if raw, ok := reply["status"]; !ok || json.Unmarshal(raw, &status) != nil || status != 421 {
+		return result{}, false
+	}
+	annotated := object{
+		"state":  "response_unverified",
+		"status": 421,
+		"reason": "campus_network_required",
+		"hint":   "教室查借系统（its.seu.edu.cn）仅限校园网或东南大学 VPN 访问（HTTP 421）；请连接校园网或 SEU VPN 后重试。",
+	}
+	if rawSpace, ok := reply["space"]; ok {
+		annotated["space"] = rawSpace
+	}
+	return result{body: annotated, code: 1}, true
 }

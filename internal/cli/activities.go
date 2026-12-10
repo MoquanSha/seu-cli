@@ -52,7 +52,7 @@ var errActivitiesUnverified = errors.New("第二课堂结果无法核验。")
 func addActivities(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{
 		Use:   "activities",
-		Short: "查询第二课堂活动与学时（只读）",
+		Short: "查询第二课堂活动与学时，以及预演/报名活动",
 		Args:  cobra.NoArgs,
 	}
 	var session sessionFlags
@@ -75,6 +75,15 @@ func addActivities(root *cobra.Command, commands *registry) {
 			return reply.result("ok"), nil
 		}
 		if err := activitiesVerified(reply, state); err != nil {
+			if newSpace {
+				finishLookup(cmd.Context(), reply)
+			}
+			return result{body: object{
+				"state": "activities_unverified", "service": activitiesService,
+				"entry": activitiesEntry, "reason": err.Error(),
+			}, code: 1}, nil
+		}
+		if err := sanitizeActivitiesReply(reply); err != nil {
 			if newSpace {
 				finishLookup(cmd.Context(), reply)
 			}
@@ -298,4 +307,53 @@ func activitiesHoursVerified(path string, node map[string]any, rows []any) error
 		}
 	}
 	return nil
+}
+
+// activitiesSensitiveRowKeys are stripped on the Go side from my_activities / activity_center rows
+// so student ID, name, student profile objects, phone, email, and ID number never leak in JSON output.
+var activitiesSensitiveRowKeys = []string{
+	"xh", "xm", "xsjbxx", "sjh", "dzxx", "sfzh", "phone", "mobile", "email", "idcard", "sfz",
+}
+
+func sanitizeActivitiesReply(reply browserReply) error {
+	rawLists, ok := reply["lists"]
+	if !ok {
+		return nil
+	}
+	var lists []map[string]any
+	if err := json.Unmarshal(rawLists, &lists); err != nil {
+		return fmt.Errorf("%w：lists 脱敏解码失败。", errActivitiesUnverified)
+	}
+	for _, node := range lists {
+		rows, ok := node["rows"].([]any)
+		if !ok {
+			continue
+		}
+		for _, item := range rows {
+			sanitizeSensitiveMap(item)
+		}
+	}
+	encoded, err := json.Marshal(lists)
+	if err != nil {
+		return fmt.Errorf("%w：lists 脱敏编码失败。", errActivitiesUnverified)
+	}
+	reply["lists"] = encoded
+	return nil
+}
+
+func sanitizeSensitiveMap(v any) {
+	switch tv := v.(type) {
+	case map[string]any:
+		for key, child := range tv {
+			if slices.Contains(activitiesSensitiveRowKeys, strings.ToLower(key)) {
+				delete(tv, key)
+				continue
+			}
+			sanitizeSensitiveMap(child)
+		}
+	case []any:
+		for _, child := range tv {
+			sanitizeSensitiveMap(child)
+		}
+	}
 }

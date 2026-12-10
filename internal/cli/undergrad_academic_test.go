@@ -121,7 +121,7 @@ func TestClassrooms421CampusNetworkHint(t *testing.T) {
 	})
 	t.Setenv("PATH", bin)
 	t.Setenv("SEU_CLI_BROWSER", "")
-	body := readResult(t, 0, "classrooms")
+	body := readResult(t, 1, "classrooms")
 	if body["state"] != "response_unverified" || body["status"] != float64(421) || body["reason"] != "campus_network_required" {
 		t.Fatalf("unexpected 421 body: %v", body)
 	}

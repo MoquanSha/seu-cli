@@ -275,7 +275,7 @@ func sportsFinish(cmd *cobra.Command, reply browserReply) {
 func addSports(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{
 		Use:   "sports",
-		Short: "查询体育场馆可预约时段与我的预约（只读）",
+		Short: "查询体育场馆时段、我的预约，以及预演/提交预约与取消",
 		Args:  cobra.NoArgs,
 	}
 	var resource, date string

@@ -591,6 +591,9 @@ func addClassroomBooking(group *cobra.Command, commands *registry) {
 		}
 		classroomsFinish(cmd, reply)
 		if reply.state() != "ok" {
+			if res, ok := classrooms421HintResult(reply); ok {
+				return res, nil
+			}
 			return reply.result("ok"), nil
 		}
 		report, err := classroomsOccupancyReport(reply, strings.TrimSpace(campus), strings.TrimSpace(building), wantedDate)

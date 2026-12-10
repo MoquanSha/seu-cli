@@ -119,7 +119,7 @@ func unverifiedLibraryLoans(reason string) result {
 
 func addLibrary(root *cobra.Command, commands *registry) {
 	group := &cobra.Command{
-		Use: "library", Short: "只读查询" + libraryService, Args: cobra.NoArgs, RunE: requireCommand,
+		Use: "library", Short: "查询图书馆借阅与研修间，及预演/提交研修间预约", Args: cobra.NoArgs, RunE: requireCommand,
 	}
 	root.AddCommand(group)
 	addLibraryLoans(group, commands)
@@ -141,6 +141,12 @@ func addLibraryLoans(group *cobra.Command, commands *registry) {
 		if !slices.Contains([]string{"ok", "empty", "table_unverified", "rows_unverified"}, state) {
 			// 登录、路由、标签页等状态原样回传；待登录的空间必须留给用户。
 			delete(reply, "new_space")
+			if _, hasHint := reply["hint"]; !hasHint {
+				hint := libraryFailureHint("loans", state)
+				if raw, err := json.Marshal(hint); err == nil {
+					reply["hint"] = raw
+				}
+			}
 			return reply.result("ok", "empty"), nil
 		}
 		libraryFinish(cmd, reply)
@@ -230,6 +236,12 @@ func addLibraryRooms(group *cobra.Command, commands *registry) {
 		}
 		if reply.state() != "ok" {
 			delete(reply, "new_space")
+			if _, hasHint := reply["hint"]; !hasHint {
+				hint := libraryFailureHint("rooms", reply.state())
+				if raw, err := json.Marshal(hint); err == nil {
+					reply["hint"] = raw
+				}
+			}
 			return reply.result("ok"), nil
 		}
 		libraryFinish(cmd, reply)
@@ -435,5 +447,21 @@ func libraryFinish(cmd *cobra.Command, reply browserReply) {
 	delete(reply, "new_space")
 	if newSpace {
 		finishLookup(cmd.Context(), reply)
+	}
+}
+
+func libraryFailureHint(kind, state string) string {
+	switch state {
+	case "login_required", "login_pending":
+		return "请先运行 seu-cli login 完成校园统一认证登录。"
+	case "loans_entry_ambiguous":
+		return "图书馆 OPAC 存在多个「我的图书馆」入口，自动匹配受阻；请在浏览器打开 " + libraryLoansPortal + " 确认登录状态后重试。"
+	case "stale_unverified":
+		if kind == "rooms" {
+			return "图书馆研修间页面（" + libraryRoomsPortal + "）未能按预期加载出空间菜单（可能需校园网/VPN 或页面已改版）；请检查网络并在浏览器确认该页面可正常打开。"
+		}
+		return "图书馆页面加载超时或结构未就绪，请检查校园网/VPN 及登录状态后重试。"
+	default:
+		return "图书馆页面返回状态 " + state + "，请先运行 seu-cli session 检查会话状态后重试。"
 	}
 }

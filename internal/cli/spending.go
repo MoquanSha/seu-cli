@@ -91,6 +91,15 @@ func addSpending(root *cobra.Command, commands *registry) {
 		_ = json.Unmarshal(reply["new_space"], &newSpace)
 		delete(reply, "new_space")
 		if reply.state() != "ok" {
+			if _, hasHint := reply["hint"]; !hasHint {
+				hint := "校园卡账单页（vcard-app.seu.edu.cn）当前暂不可用或未进入流水页；请先确认已登录（seu-cli login），或使用 seu-cli recharge status 查看校园卡余额。"
+				if reply.state() == "login_required" || reply.state() == "login_pending" {
+					hint = "需要校园统一认证登录，请先运行 seu-cli login。"
+				}
+				if raw, err := json.Marshal(hint); err == nil {
+					reply["hint"] = raw
+				}
+			}
 			return reply.result("ok"), nil
 		}
 		var rows []transaction

@@ -4,7 +4,7 @@
     "name": "课表",
     "entry": "信息门户 → 应用中心 → 研究生课表 → 课表查看",
     "evidence": "cli_read",
-    "read": "研究生本人能打开当前课表，已验收明确的空课表结果。教学数据以课表网页当前学期为准。",
+    "read": "支持本科与研究生本人查询当前学期课表（--level auto|undergrad|grad）。教学数据以教务系统当前学期为准。",
     "commands": [
       "seu-cli academic timetable"
     ],
@@ -15,7 +15,7 @@
     "name": "考试信息",
     "entry": "信息门户 → 应用中心 → 研究生考试",
     "evidence": "cli_read",
-    "read": "研究生本人可读显示学期及考试安排。本次验收覆盖官方页面给出无安排的结果。",
+    "read": "支持本科与研究生本人查询当前学期考试安排（--level auto|undergrad|grad），覆盖无安排空态。",
     "commands": [
       "seu-cli academic exams"
     ],
@@ -457,7 +457,7 @@
     "name": "研究生成绩",
     "entry": "信息门户 → 应用中心 → 我的成绩应用（ehall）",
     "evidence": "cli_read",
-    "read": "本人学位课程、非学位课程、必修环节与本科成绩四张表可读，含规格化平均成绩与学位/选修学分汇总。成绩按页面原值输出，不换算。",
+    "read": "支持本科与研究生成绩及学分汇总查询（--level auto|undergrad|grad）。成绩按页面原值输出。",
     "confirmation": "成绩认定与更正由教务与研究生院办理，CLI 不提交任何申请。",
     "commands": [
       "seu-cli grades"
@@ -483,7 +483,7 @@
     "entry": "信息门户 → 应用中心 → 体育场馆预约（dndxyyg.seu.edu.cn）",
     "evidence": "cli_read",
     "read": "本人的场馆预约记录、可预约场馆列表与场馆时段定义可读。预约人、手机号、邮箱、部门、流水号、事由一律不输出；时段是否随日期变化未实测。",
-    "confirmation": "预约、取消预约与签到由本人在系统完成，CLI 不预约、不取消。",
+    "confirmation": "默认离线预演，显式传 --confirm 及 --confirm-token 后可发起单次预约或取消；签到由本人在系统完成。",
     "prepare": "",
     "commands": [
       "seu-cli sports"

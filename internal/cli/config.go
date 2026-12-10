@@ -178,7 +178,19 @@ func addConfig(root *cobra.Command, commands *registry) {
 		return result{body: object{"state": "ok", "key": key, "value": val}}, nil
 	}, positional("key", "可选配置项名", "?", ""))
 
-	setCmd := &cobra.Command{Use: "set <key> <value>", Short: "设置单项偏好配置", Args: cobra.ExactArgs(2)}
+	setCmd := &cobra.Command{
+		Use:   "set <key> <value>",
+		Short: "设置单项偏好配置",
+		Long: `设置单项本地偏好配置（写入 ~/.seu-cli/config.json，禁止存放密码/凭据）。
+可用配置键：
+  campus           默认校区（九龙湖 | 四牌楼 | 丁家桥）
+  level            默认学段（auto | undergrad | grad）
+  dorm             常用宿舍或地标（如 桃园/梅园/橘园）
+  term_start       本学期第一周周一日期（YYYY-MM-DD）
+  format           默认输出格式（auto | human | json | compact）
+  browser_backend  浏览器后端（auto | chrome | ego）`,
+		Args: cobra.ExactArgs(2),
+	}
 	setCmd.PreRunE = func(_ *cobra.Command, args []string) error {
 		tmp := loadUserConfig()
 		return setUserConfigKey(&tmp, args[0], args[1])
@@ -193,5 +205,5 @@ func addConfig(root *cobra.Command, commands *registry) {
 			return result{}, err
 		}
 		return result{body: object{"state": "ok", "path": p, "key": args[0], "value": args[1], "config": cfg}}, nil
-	}, positional("key", "配置项名", "1", ""), positional("value", "配置值", "1", ""))
+	}, positional("key", "配置项名（campus|level|dorm|term_start|format|browser_backend）", "1", ""), positional("value", "配置值", "1", ""))
 }

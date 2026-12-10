@@ -141,7 +141,7 @@ func decodeAcademicTimetable(reply browserReply) (academicTimetableReply, error)
 
 func addAcademic(root *cobra.Command, commands *registry) {
 	group := &cobra.Command{
-		Use: "academic", Short: "查询研究生教务信息、办事入口和公开讲座",
+		Use: "academic", Short: "查询本科与研究生教务信息（课表/考试/跑操/奖助/公开讲座）",
 		Args: cobra.NoArgs, RunE: requireCommand,
 	}
 	root.AddCommand(group)
@@ -236,7 +236,7 @@ func addAcademic(root *cobra.Command, commands *registry) {
 	timetableLevel := bindAcademicLevel(timetable)
 	var term string
 	var week int
-	timetable.Flags().StringVar(&term, "term", "", "学期，例如 2026-2027-1")
+	timetable.Flags().StringVar(&term, "term", "", "学期，例如 2025-2026-3（1=暑期短学期，2=秋，3=春）")
 	timetable.Flags().IntVar(&week, "week", 0, "周次，0 表示当前周")
 	previousPreRun := timetable.PreRunE
 	timetable.PreRunE = func(cmd *cobra.Command, args []string) error {

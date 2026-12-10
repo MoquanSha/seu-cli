@@ -39,7 +39,7 @@ var integrations = []integration{
 	{"校园接驳车", "https://yingxin.seu.edu.cn/27756/list.htm", []string{"seu-cli campus shuttle"}, "提供官方公告和实时入口指引。实时班次、预计到站时间在官方入口查看。"},
 	{"教室查借", "https://its.seu.edu.cn/its/crb/front/", []string{"seu-cli classrooms"}, "查询校区楼栋和指定日期的教室占用。"},
 	{"场馆预约", "https://dndxyyg.seu.edu.cn/yy-sys/pc/home", []string{"seu-cli sports"}, "查询体育场馆、时段和本人预约记录。"},
-	{"成绩查询", portalHomeURL, []string{"seu-cli grades"}, "通过研究生教务页面查询本人可见的成绩；适用范围为研究生账号。"},
+	{"成绩查询", portalHomeURL, []string{"seu-cli grades"}, "查询本人可见的本科或研究生成绩与学分汇总（支持 --level auto|undergrad|grad）。"},
 	{"第二课堂", "https://dekt.seu.edu.cn/zhtw/", []string{"seu-cli activities"}, "查询活动列表、本人活动和学时。"},
 	{"学位进度查询", degreeGuideURL, []string{"seu-cli academic degree-progress"}, "提供学位和毕业进度查询入口及硕博学位申请流程。"},
 	{"校盲评阅书", blindReviewGuideURL, []string{"seu-cli academic blind-review"}, "提供研究生院发布的查询和领取方式。"},

@@ -184,8 +184,29 @@ func addRecharge(root *cobra.Command, commands *registry) {
 		card := payload.Accounts.Card
 		balance, parseErr := strconv.ParseFloat(card.Amount, 64)
 		if reply.state() != "ok" || card.State != "ok" || parseErr != nil {
+			if shouldFallbackCardBalance(reply.state(), card.State) {
+				if fbAmount, fbUnit, fbSource, ok := fetchCardBalanceViaRecharge(cmd, alertSession); ok {
+					if fbVal, err := strconv.ParseFloat(fbAmount, 64); err == nil {
+						card.State = "ok"
+						card.Amount = fbAmount
+						card.Unit = fbUnit
+						card.Source = fbSource
+						balance = fbVal
+						parseErr = nil
+					}
+				}
+			}
+		}
+		if card.State != "ok" || parseErr != nil {
 			if newSpace && reply.state() != "login_required" && card.State != "login_required" {
 				finishLookup(cmd.Context(), reply)
+			}
+			if _, hasHint := reply["hint"]; !hasHint {
+				if h := balanceFailureHint(reply.state()); h != "" {
+					if raw, err := json.Marshal(h); err == nil {
+						reply["hint"] = raw
+					}
+				}
 			}
 			return reply.result("ok"), nil
 		}
@@ -237,4 +258,113 @@ func addRecharge(root *cobra.Command, commands *registry) {
 		}
 		return result{body: body}, nil
 	})
+}
+
+func shouldFallbackCardBalance(topState, cardState string) bool {
+	blocked := []string{"login_required", "login_pending", "resume_required", "space_unavailable", "space_user_owned"}
+	if slices.Contains(blocked, topState) || slices.Contains(blocked, cardState) {
+		return false
+	}
+	return topState != "ok" || cardState != "ok"
+}
+
+func fetchCardBalanceViaRecharge(cmd *cobra.Command, session sessionFlags) (amount, unit, source string, ok bool) {
+	input := session.input(cmd)
+	input["command"] = "status"
+	reply, err := callBrowser(cmd.Context(), campusBrowser+openRecharge, input, rechargeTimeout)
+	if err != nil {
+		return "", "", "", false
+	}
+	reply = rechargeGuard(reply)
+	var newSpace bool
+	_ = json.Unmarshal(reply["new_space"], &newSpace)
+	delete(reply, "new_space")
+	if newSpace && reply.state() == "ok" {
+		finishLookup(cmd.Context(), reply)
+	}
+	if reply.state() != "ok" {
+		return "", "", "", false
+	}
+	var cb struct {
+		Amount string `json:"amount"`
+		Unit   string `json:"unit"`
+	}
+	if err := json.Unmarshal(reply["card_balance"], &cb); err != nil || strings.TrimSpace(cb.Amount) == "" {
+		return "", "", "", false
+	}
+	if _, err := strconv.ParseFloat(strings.TrimSpace(cb.Amount), 64); err != nil {
+		return "", "", "", false
+	}
+	u := strings.TrimSpace(cb.Unit)
+	if u == "" {
+		u = "元"
+	}
+	return strings.TrimSpace(cb.Amount), u, "校园卡充值页 (vcard-app.seu.edu.cn)", true
+}
+
+func maybeFallbackCardBalance(cmd *cobra.Command, session sessionFlags, requestedAccount string, reply browserReply) browserReply {
+	if requestedAccount != "card" && requestedAccount != "all" {
+		return reply
+	}
+	var body map[string]any
+	encoded, err := json.Marshal(map[string]json.RawMessage(reply))
+	if err != nil || json.Unmarshal(encoded, &body) != nil {
+		return reply
+	}
+	topState := reply.state()
+	accounts, _ := body["accounts"].(map[string]any)
+	cardState := ""
+	hasCard := false
+	if accounts != nil {
+		if c, ok := accounts["card"].(map[string]any); ok {
+			hasCard = true
+			cardState, _ = c["state"].(string)
+		}
+	}
+	if topState == "ok" && !hasCard {
+		return reply
+	}
+	if !shouldFallbackCardBalance(topState, cardState) {
+		return reply
+	}
+	amount, unit, source, ok := fetchCardBalanceViaRecharge(cmd, session)
+	if !ok {
+		return reply
+	}
+	if accounts == nil {
+		accounts = map[string]any{}
+	}
+	accounts["card"] = map[string]any{
+		"state":    "ok",
+		"amount":   amount,
+		"unit":     unit,
+		"source":   source,
+		"fallback": "recharge_status",
+	}
+	if rawAcc, err := json.Marshal(accounts); err == nil {
+		reply["accounts"] = rawAcc
+	}
+	allOK := true
+	if requestedAccount == "all" {
+		if netAcc, ok := accounts["network"].(map[string]any); ok {
+			if ns, _ := netAcc["state"].(string); ns != "ok" {
+				allOK = false
+			}
+		}
+	}
+	if allOK {
+		reply["state"] = json.RawMessage(`"ok"`)
+	}
+	return reply
+}
+
+func balanceFailureHint(state string) string {
+	switch state {
+	case "login_required", "login_pending":
+		return "请先运行 seu-cli login 完成校园统一认证登录。"
+	case "unavailable", "card_entry_unavailable", "entry_unavailable", "incomplete", "browser_timeout":
+		return "门户余额卡片暂不可用，可单独运行 seu-cli recharge status 查看校园卡余额，或运行 seu-cli balance network 查看网费。"
+	default:
+		return ""
+	}
 }

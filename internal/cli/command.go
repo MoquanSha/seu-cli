@@ -165,7 +165,7 @@ func requireCommand(cmd *cobra.Command, _ []string) error {
 func positional(name, description, nargs string, value any) object {
 	return object{
 		"name": name, "flags": []string{}, "type": "string", "description": description,
-		"required": false, "default": value, "nargs": nargs,
+		"required": nargs == "1" || nargs == "+", "default": value, "nargs": nargs,
 	}
 }
 
