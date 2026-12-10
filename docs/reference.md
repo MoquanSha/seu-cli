@@ -360,7 +360,7 @@ seu-cli recharge guide --amount 20
 
 ## 今日简报、本地偏好、凭据向导与输出格式
 
-- `seu-cli today [--offline] [--campus 校区] [--near 地标] [--date 日期]`：一站式汇总当日课表缓存、附近充电棚、本地通知与桌面端消息。
+- `seu-cli today [--offline] [--date 日期]`：一站式汇总当日课表缓存、本地通知与桌面端消息。
 - `seu-cli config init|get|set`：读写 `~/.seu-cli/config.json`（权限 `0600`，仅存非敏感偏好，拒绝保存凭据）。
 - `seu-cli auth setup [--check] [--service seu-sso]`：跨平台检测或配置自动登录凭据。
 - 全局 `--format auto|human|json|compact`：终端默认人类可读表格，管道/Agent 默认纯 JSON。

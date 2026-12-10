@@ -28,6 +28,27 @@
 
 ---
 
+## 基于 xiaoan17/seu-cli 的增强 Fork 说明
+
+本仓库（`MoquanSha/seu-cli`）是基于开源项目 **[`xiaoan17/seu-cli`](https://github.com/xiaoan17/seu-cli)（`v0.12.0`，原作者：[宁梦未来](https://www.nmscholar.fun/)）** 二次开发的本科生跨平台增强分支，完整保留上游 Git 历史、原项目致谢以及全部原版只读 JS 核心业务脚本。
+
+### 原版 `xiaoan17/seu-cli` 提供的核心基座
+
+- **Go CLI 主框架与安全边界**：统一退出码（`0`/`1`/`2`）、任务空间状态机、只读优先与隐私/票据硬守卫设计。
+- **`ego-browser` 统一认证会话复用**：支持登录态持久化、安全拦截与遇到验证码交回人工。
+- **20 项原版校园服务**：研究生教务、校园卡余额与消费、校园网、报修、财务与科研经费、图书馆、体育场馆/空教室/二课只读查询、全校公开通知聚合。
+- **macOS `seu-campus` 辅助程序与全平台打包架构**。
+
+### 本 Fork 在原版 `v0.12.0` 之上新增与增强的内容
+
+1. **本科生教务打通**：本科 eHall 课表/成绩/考试适配（自动识别本/研）、东南大学三学期制（`YYYY-YYYY-[123]`）、本地纯 Go 加权均分与挂科汇总、课表本地缓存与 `--day` 按天筛选，以及 `seu-cli academic pe`、`seu-cli academic suzhi-lectures`、`seu-cli academic aid`。
+2. **体育馆真实预约/取消与防误触护栏**：新增独立隔离的 `booking.js` 与 `dndxyyg.seu.edu.cn` GraphQL 真实预约/取消链路（`seu-cli sports book` / `seu-cli sports cancel`），强制先 `--check-live` 预演获取 `confirm_token`、显式 `--confirm` 才提交、遇验证码交回人工，并支持场馆校区/关键词筛选与脏数据过滤。
+3. **原生浏览器 CDP 与跨平台凭据**：支持直接复用本机 Chrome/Edge（无需强依赖 Ego Lite）、支持 macOS 钥匙串 / Windows 凭据管理器 / Linux `secret-tool` 凭据库与 `seu-cli auth setup` 向导，并补齐 Windows UIA 版数智东南消息/日程读取。
+4. **MCP Server 接入 AI Agent**：新增 `seu-cli mcp` 标准输入输出服务，默认 9 个域分组工具（约 4.9 KB，省约 87% 上下文；`--flat` 保留全量平铺），方便接入 Claude / Cursor / Codex。
+5. **终端可读性与性能体验**：全局双模输出 `--format auto|human|json|compact`（终端中英文双宽对齐表格、无 UTF-8 截断乱码，管道默认纯 JSON）、纯 Go 直连校历 `seu-cli campus calendar`（~0.18s）、`seu-cli today` 一站式今日简报（离线 ~5ms）、`seu-cli campus guide` / `seu-cli campus dorm` / `seu-cli recharge guide`、`seu-cli config` 本地偏好，以及 `seu-cli balance card` 回退修复、`seu-cli classrooms` 校外 VPN 421 诊断和 `seu-cli activities` PII 脱敏。
+
+---
+
 ## 安装与快速开始
 
 ### npm 全局安装（macOS / Linux / Windows）
@@ -38,7 +59,7 @@
 npm install -g @anbc_17/seu-cli
 ```
 
-> 离线安装、无 Node.js 独立单文件与 SHA-256 校验见 [GitHub Releases](https://github.com/xiaoan17/seu-cli/releases)；若曾装过旧包名 `seu-cli`，先执行 `npm uninstall -g seu-cli`。
+> 上方 `npm install -g @anbc_17/seu-cli` 安装的是原作者发布的上游正式版；如需体验本 Fork 的增强功能，可从本仓库源码构建（`go build -o ~/.local/bin/seu-cli ./cmd/seu-cli`）。离线安装、无 Node.js 独立单文件与 SHA-256 校验见 [GitHub Releases](https://github.com/xiaoan17/seu-cli/releases)；若曾装过旧包名 `seu-cli`，先执行 `npm uninstall -g seu-cli`。
 
 ```bash
 seu-cli doctor                               # 检查本机依赖与校园登录态
@@ -80,18 +101,18 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 
 ---
 
-### 三校区地图与校园生活
+### 校园生活、今日简报与 AI 接入
 
 | 想做的事 | 命令示例 |
 | --- | --- |
 | 查服务电话、AED、快递、校园热点 | `seu-cli campus guide --section contacts`、`seu-cli campus guide --section hot` |
 | 查住宿办事路径、手机充值 | `seu-cli campus dorm`、`seu-cli recharge guide --amount 20` |
 | 读数智东南消息和日程 | `seu-cli campus messages --course-only`、`seu-cli campus schedule` |
-| 一站式今日简报 | `seu-cli today --offline` 或 `seu-cli today`（汇总课表、充电桩、通知与消息）；支持 `--format human|json|compact` |
+| 一站式今日简报 | `seu-cli today --offline` 或 `seu-cli today`（汇总课表缓存、本地通知与桌面端消息）；支持 `--format human|json|compact` |
 | 偏好配置与凭据向导 | `seu-cli config init --campus 九龙湖 --dorm 桃园`、`seu-cli auth setup --check` |
 | 准备预约、连接 Agent | 查询教室、研修间、场馆或活动后预览预约，核对并确认后再用 `--confirm`。MCP 客户端可通过标准输入输出启动 `seu-cli mcp`（默认 9 域分组工具省 ~87% 上下文，加 `--flat` 启用 67 工具平铺模式） |
 
-未配置实时源时，充电命令返回 `mode: directory_only`。实时空位在「云游东南微信小程序 / 数智东南 → 充电桩」查看。宿舍电费请按学生公寓指引到官方页面查询。
+宿舍电费与住宿办理路径请使用 `seu-cli campus dorm` 查看，具体余额以官方页面为准。
 
 ## 给 AI Agent 的一键 Prompt
 
@@ -119,7 +140,7 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 
 ---
 
-## 关于我们 · [宁梦未来](https://www.nmscholar.fun/)
+## 原项目作者 · [宁梦未来](https://www.nmscholar.fun/)（上游 `xiaoan17/seu-cli`）
 
 `seu-cli` 来自初创团队 **[宁梦未来（nmscholar.fun）](https://www.nmscholar.fun/)** —— *由创造，抵达更远的可能，以 AI 连接知识、模型、算力与组织，让真实工作持续进化*。
 

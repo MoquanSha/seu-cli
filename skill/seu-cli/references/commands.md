@@ -104,7 +104,7 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 
 本 CLI 不提供文件导出。需要日历或表格时，用 `notices` / `grades` / `academic timetable` 返回的 JSON 自行生成，并说明是自行拼装的。
 
-## 三校区导航与生活
+## 校园生活与日常简报
 
 | 用户问题 | 命令（省略 `seu-cli`） | 结果的使用方式 |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 | 预约 | `classrooms find/book`、`sports book/cancel`、`library rooms book/cancel`、`activities book` | 先 `schema` 查参数，预览并取得确认后才用 `--confirm` |
 | 跨平台认证及 Agent | `login --auto`、`mcp` | 支持系统凭据库和 Chrome/Edge CDP 后端，MCP 使用标准输入输出 |
 
-| 今日简报 | `today [--offline] [--campus ...] [--near ...]` | 汇总今日课表、附近充电棚、通知与桌面消息 |
+| 今日简报 | `today [--offline]` | 汇总今日课表、通知与桌面消息 |
 | 本地偏好 | `config init|get|set` | 管理 `~/.seu-cli/config.json`（不存凭据） |
 | 凭据向导 | `auth setup [--check]` | 跨平台检测或配置本机自动登录凭据 |
 | 输出格式 | 全局 `--format auto|human|json|compact` | 非 TTY 默认 JSON，终端默认对齐表格 |
