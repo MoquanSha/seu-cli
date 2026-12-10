@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -127,8 +126,7 @@ func addToday(root *cobra.Command, commands *registry) {
 func todayTimetableSection(timetableFile string, weekday int) ([]object, string, string) {
 	p := strings.TrimSpace(timetableFile)
 	if p == "" {
-		if home, err := currentHomeDir(); err == nil && home != "" {
-			candidate := filepath.Join(home, ".seu-cli", "timetable-cache.json")
+		if candidate, err := timetableCachePath(); err == nil && candidate != "" {
 			if _, err := os.Stat(candidate); err == nil {
 				p = candidate
 			}
@@ -183,6 +181,31 @@ func todayMessagesSection(ctx context.Context) object {
 			return object{"status": "unsupported_platform", "summary": "当前平台不支持读取桌面客户端"}
 		}
 		return object{"status": "unavailable", "summary": err.Error()}
+	}
+	return summarizeTodayMessagesReport(report)
+}
+
+func summarizeTodayMessagesReport(report object) object {
+	st, _ := report["state"].(string)
+	if st == "" {
+		st = "unavailable"
+	}
+	if st != "ok" {
+		summary := "数智东南桌面端暂不可用（" + st + "）"
+		switch st {
+		case "client_not_running":
+			summary = "数智东南桌面端未运行"
+		case "client_not_installed":
+			summary = "未安装数智东南桌面端"
+		case "accessibility_not_granted", "accessibility_denied":
+			summary = "缺少系统辅助功能权限"
+		case "unsupported_platform":
+			summary = "当前平台不支持读取桌面客户端"
+		}
+		if errMsg, _ := report["error"].(string); errMsg != "" && st != "client_not_running" {
+			summary = errMsg
+		}
+		return object{"status": st, "summary": summary}
 	}
 	return object{"status": "ok", "summary": "已读取桌面端消息", "data": report}
 }

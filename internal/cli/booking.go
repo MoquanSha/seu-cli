@@ -284,7 +284,20 @@ func sportsDryRun(cmd *cobra.Command, req bookingRequest, session sessionFlags) 
 	}
 	for _, raw := range report["slots"].([]object) {
 		if raw["start"] == req.Start && raw["end"] == req.End {
-			return bookingPreview(req, "已核验场馆与时段定义，指定日期的实时余量仍需在预约页面确认。")
+			note := "已核验场馆与目标时段实时状态。"
+			if desc, _ := raw["can_appointment_number_desc"].(string); strings.TrimSpace(desc) != "" {
+				note = "已核验场馆与目标时段（当前实时余量：" + desc + "）。"
+			}
+			preview := bookingPreview(req, note)
+			if body, ok := preview.body.(object); ok {
+				if rem, exists := raw["can_appointment_number"]; exists {
+					body["live_remaining"] = rem
+				}
+				if desc, _ := raw["can_appointment_number_desc"].(string); strings.TrimSpace(desc) != "" {
+					body["live_remaining_desc"] = desc
+				}
+			}
+			return preview
 		}
 	}
 	body := bookingPreview(req, "只读场馆查询未找到匹配的可用时段，请改选其它时段。").body.(object)

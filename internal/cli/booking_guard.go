@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -42,11 +41,10 @@ func checkTimetableConflicts(timetableFile, date, start, end string) []object {
 	}
 	path := strings.TrimSpace(timetableFile)
 	if path == "" {
-		home, err := currentHomeDir()
-		if err != nil || home == "" {
+		candidate, err := timetableCachePath()
+		if err != nil || candidate == "" {
 			return nil
 		}
-		candidate := filepath.Join(home, ".seu-cli", "timetable-cache.json")
 		info, err := os.Stat(candidate)
 		if err != nil || time.Since(info.ModTime()) > 7*24*time.Hour {
 			return nil

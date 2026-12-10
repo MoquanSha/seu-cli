@@ -100,8 +100,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 func newRoot() *cobra.Command {
 	root := &cobra.Command{
-		Use:           "seu-cli",
-		Short:         "东南大学校园服务 CLI",
+		Use:   "seu-cli",
+		Short: "东南大学校园服务 CLI",
+		Long: `东南大学校园服务命令行工具与 MCP Server（支持本科与研究生）。
+快速上手：
+  1. 环境检测：seu-cli doctor
+  2. 统一登录：seu-cli login（或先 seu-cli auth setup 后 seu-cli login --auto）
+  3. 常用查询：seu-cli today | seu-cli academic timetable | seu-cli grades | seu-cli sports --resources`,
 		Version:       Version,
 		SilenceErrors: true,
 		SilenceUsage:  true,

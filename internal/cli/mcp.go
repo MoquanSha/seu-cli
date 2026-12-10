@@ -188,7 +188,14 @@ var mcpDomainGroups = []mcpGroupDef{
 
 func addMCP(root *cobra.Command, commands *registry) {
 	var flat bool
-	cmd := &cobra.Command{Use: "mcp", Short: "MCP 工具服务（标准输入输出）"}
+	cmd := &cobra.Command{
+		Use:   "mcp",
+		Short: "MCP 工具服务（标准输入输出）",
+		Long: `通过标准输入输出（stdio JSON-RPC 2.0）向 AI 助手提供 seu-cli 工具。
+默认以 9 个领域分组工具运行（省上下文）；加 --flat 可平铺暴露全部子命令。
+Claude Desktop / Cursor / MCP 客户端配置示例：
+  {"mcpServers": {"seu-cli": {"command": "seu-cli", "args": ["mcp"]}}}`,
+	}
 	cmd.Flags().BoolVar(&flat, "flat", false, "以平铺模式暴露全部子命令工具（兼容模式）")
 	commands.add(root, cmd, "none", "serve_mcp", func(cmd *cobra.Command, _ []string) (result, error) {
 		return result{silent: true}, serveMCPWithMode(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), *commands, flat)
@@ -446,17 +453,18 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]c
 	targetName := p.Name
 	argsMap := p.Arguments
 	if group, isGroup := groups[p.Name]; isGroup {
+		validActions := strings.Join(group.ActionOrder, ", ")
 		rawAction, ok := p.Arguments["action"]
 		if !ok {
-			return nil, []any{-32602, "Invalid params: missing action"}
+			return nil, []any{-32602, "Invalid params: missing action (valid actions: " + validActions + ")"}
 		}
 		var action string
 		if json.Unmarshal(rawAction, &action) != nil || action == "" {
-			return nil, []any{-32602, "Invalid params: invalid action"}
+			return nil, []any{-32602, "Invalid params: invalid action (valid actions: " + validActions + ")"}
 		}
 		mapped, ok := group.Actions[action]
 		if !ok {
-			return nil, []any{-32602, "Invalid params: unknown action " + action}
+			return nil, []any{-32602, "Invalid params: unknown action " + action + " (valid actions: " + validActions + ")"}
 		}
 		targetName = mapped
 		merged := map[string]json.RawMessage{}
@@ -504,7 +512,12 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]c
 		if array {
 			var values []string
 			if json.Unmarshal(value, &values) != nil {
-				return nil, []any{-32602, "Invalid params"}
+				var single string
+				if json.Unmarshal(value, &single) == nil {
+					values = strings.Fields(single)
+				} else {
+					return nil, []any{-32602, "Invalid params: " + key + " must be a string array or space-separated string"}
+				}
 			}
 			argv = append(argv, values...)
 			continue
@@ -575,6 +588,28 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]c
 	if argumentErr {
 		return nil, []any{-32602, "Invalid params"}
 	}
+	knownKeys := map[string]bool{}
+	knownList := []string{}
+	for _, positional := range spec.positionals {
+		if k, _ := positional["name"].(string); k != "" {
+			knownKeys[k] = true
+			knownList = append(knownList, k)
+		}
+	}
+	spec.command.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Hidden || f.Name == "help" {
+			return
+		}
+		knownKeys[f.Name] = true
+		knownKeys[strings.ReplaceAll(f.Name, "-", "_")] = true
+		knownList = append(knownList, f.Name)
+	})
+	var unknownKeys []string
+	for k := range argsMap {
+		if !knownKeys[k] {
+			unknownKeys = append(unknownKeys, k)
+		}
+	}
 	var stdout, stderr strings.Builder
 	code := Run(ctx, argv, &stdout, &stderr)
 	text := stdout.String()
@@ -587,6 +622,22 @@ func callMCPTool(ctx context.Context, raw json.RawMessage, commands map[string]c
 	if text == "" {
 		text = fmt.Sprintf("command exited with status %d", code)
 	}
-	text = enrichMCPJSON(text)
+	text = enrichMCPJSONWithWarnings(text, unknownKeys, knownList)
 	return object{"content": []object{{"type": "text", "text": text}}, "isError": code != 0}, nil
+}
+
+func enrichMCPJSONWithWarnings(raw string, unknownKeys, knownKeys []string) string {
+	enriched := enrichMCPJSON(raw)
+	if len(unknownKeys) == 0 {
+		return enriched
+	}
+	msg := fmt.Sprintf("忽略了未知参数: %s（可用参数: %s）", strings.Join(unknownKeys, ", "), strings.Join(knownKeys, ", "))
+	var body map[string]any
+	if json.Unmarshal([]byte(enriched), &body) == nil {
+		body["warnings"] = []string{msg}
+		if encoded, err := json.Marshal(body); err == nil {
+			return string(encoded)
+		}
+	}
+	return enriched
 }

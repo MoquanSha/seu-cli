@@ -163,6 +163,9 @@ func sportsAppointmentsReport(reply browserReply, limit, offset int) (object, er
 				entry[field] = *value
 			}
 		}
+		if record.AppointmentState != nil {
+			entry["appointment_state_label"] = sportsAppointmentStateLabel(int(*record.AppointmentState))
+		}
 		rows = append(rows, entry)
 	}
 	return object{
@@ -172,23 +175,67 @@ func sportsAppointmentsReport(reply browserReply, limit, offset int) (object, er
 	}, nil
 }
 
-func sportsResourcesReport(reply browserReply) (object, error) {
+func sportsAppointmentStateLabel(code int) string {
+	switch code {
+	case 0:
+		return "待开始/未签到"
+	case 1:
+		return "已预约"
+	case 2:
+		return "已签到/进行中"
+	case 3:
+		return "已完成"
+	case 4:
+		return "已取消"
+	case 5:
+		return "已爽约/逾期"
+	default:
+		return "未知状态"
+	}
+}
+
+func isTestSportsResource(name, typ string) bool {
+	return strings.Contains(typ, "测试") ||
+		strings.Contains(name, "(测试)") ||
+		strings.Contains(name, "（测试）") ||
+		strings.Contains(name, "批量修改")
+}
+
+func sportsResourcesReport(reply browserReply, campusFilter, keywordFilter string, includeTest bool) (object, error) {
 	var records []sportsResource
 	if err := json.Unmarshal(reply["resources"], &records); err != nil || records == nil {
 		return nil, errors.New("资源列表无法核验。")
 	}
+	normCampus := normalizeCampusName(campusFilter)
+	normKeyword := strings.ToLower(strings.TrimSpace(keywordFilter))
 	rows := make([]object, 0, len(records))
 	seen := map[string]bool{}
 	for _, record := range records {
 		// 场馆名称可能重名，编码才是唯一键；--resource 可以按名称或编码挑。
-		if record.ID == "" || record.Name == "" {
+		cleanName := strings.TrimSpace(record.Name)
+		if record.ID == "" || cleanName == "" {
 			return nil, errors.New("资源名称无法核验。")
 		}
 		if seen[record.ID] {
 			return nil, errors.New("资源编码重复。")
 		}
 		seen[record.ID] = true
-		entry := object{"id": record.ID, "name": record.Name}
+		if !includeTest && isTestSportsResource(cleanName, record.Type) {
+			continue
+		}
+		if normCampus != "" {
+			haystack := strings.Join([]string{record.Campus, cleanName, record.Department, record.Building}, " ")
+			if !strings.Contains(haystack, normCampus) {
+				continue
+			}
+		}
+		if normKeyword != "" {
+			haystack := strings.ToLower(strings.Join([]string{cleanName, record.Type, record.Campus, record.Department, record.Building}, " "))
+			if !strings.Contains(haystack, normKeyword) {
+				continue
+			}
+		}
+		entry := object{"id": record.ID, "name": cleanName}
 		for field, value := range map[string]string{
 			"type": record.Type, "capacity": record.Capacity, "department": record.Department,
 			"campus": record.Campus, "building": record.Building, "floor": record.Floor,
@@ -207,10 +254,17 @@ func sportsResourcesReport(reply browserReply) (object, error) {
 		}
 		rows = append(rows, entry)
 	}
-	return object{
+	report := object{
 		"state": "ok", "service": sportsService, "scope": sportsScopeResources,
 		"count": len(rows), "empty": len(rows) == 0, "resources": rows,
-	}, nil
+	}
+	if normCampus != "" {
+		report["campus_filter"] = normCampus
+	}
+	if strings.TrimSpace(keywordFilter) != "" {
+		report["keyword_filter"] = strings.TrimSpace(keywordFilter)
+	}
+	return report, nil
 }
 
 func sportsSlotsReport(reply browserReply, resource, date string) (object, error) {
@@ -278,10 +332,13 @@ func addSports(root *cobra.Command, commands *registry) {
 		Short: "查询体育场馆时段、我的预约，以及预演/提交预约与取消",
 		Args:  cobra.NoArgs,
 	}
-	var resource, date string
-	var listResources bool
+	var resource, date, campusFilter, keywordFilter string
+	var listResources, includeTest bool
 	var limit, offset int
 	cmd.Flags().BoolVar(&listResources, "resources", false, "列出本账号可预约的场馆资源")
+	cmd.Flags().StringVar(&campusFilter, "campus", "", "按校区筛选场馆（九龙湖|四牌楼|丁家桥，仅与 --resources 同用）")
+	cmd.Flags().StringVar(&keywordFilter, "keyword", "", "按名称/类型关键词筛选场馆（仅与 --resources 同用）")
+	cmd.Flags().BoolVar(&includeTest, "include-test", false, "列出场馆时保留名称或类型含「测试」的测试条目（仅与 --resources 同用）")
 	cmd.Flags().StringVar(&resource, "resource", "", "场馆资源名称；给出后查询该资源的可预约时段")
 	cmd.Flags().StringVar(&date, "date", "", "查询日期 YYYY-MM-DD，默认今天（Asia/Shanghai），仅与 --resource 同用")
 	cmd.Flags().Var(decimalInt{&limit}, "limit", "我的预约每页条数，实测只验证过 10")
@@ -289,6 +346,9 @@ func addSports(root *cobra.Command, commands *registry) {
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
 		if listResources && strings.TrimSpace(resource) != "" {
 			return errors.New("--resources 与 --resource 不能同时给出。")
+		}
+		if (strings.TrimSpace(campusFilter) != "" || strings.TrimSpace(keywordFilter) != "" || includeTest) && !listResources {
+			return errors.New("--campus、--keyword 与 --include-test 需要与 --resources 同用。")
 		}
 		if cmd.Flags().Changed("date") && strings.TrimSpace(resource) == "" {
 			return errors.New("--date 需要同时给出 --resource。")
@@ -373,7 +433,7 @@ func addSports(root *cobra.Command, commands *registry) {
 		case sportsScopeAppointments:
 			report, err = sportsAppointmentsReport(reply, wantedLimit, wantedOffset)
 		case sportsScopeResources:
-			report, err = sportsResourcesReport(reply)
+			report, err = sportsResourcesReport(reply, campusFilter, keywordFilter, includeTest)
 		case sportsScopeSlots:
 			report, err = sportsSlotsReport(reply, wantedResource, wantedDate)
 		default:

@@ -234,10 +234,11 @@ func addAcademic(root *cobra.Command, commands *registry) {
 	var timetableSession sessionFlags
 	timetableSession.bind(timetable, "课表")
 	timetableLevel := bindAcademicLevel(timetable)
-	var term string
+	var term, dayFilter string
 	var week int
 	timetable.Flags().StringVar(&term, "term", "", "学期，例如 2025-2026-3（1=暑期短学期，2=秋，3=春）")
 	timetable.Flags().IntVar(&week, "week", 0, "周次，0 表示当前周")
+	timetable.Flags().StringVar(&dayFilter, "day", "", "按星期筛选（today|tomorrow|1..7|周一..周日）")
 	previousPreRun := timetable.PreRunE
 	timetable.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if previousPreRun != nil {
@@ -247,6 +248,11 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		}
 		if week < 0 {
 			return errors.New("--week 必须是非负整数")
+		}
+		if strings.TrimSpace(dayFilter) != "" {
+			if _, _, err := resolveDayFilter(dayFilter, shanghaiNow()); err != nil {
+				return err
+			}
 		}
 		return validateTermFlag(term)
 	}
@@ -294,6 +300,26 @@ func addAcademic(root *cobra.Command, commands *registry) {
 			if err != nil {
 				return result{body: object{"state": "timetable_unverified"}, code: 1}, nil
 			}
+			writeCachedStudentLevel("undergrad")
+			if courses, ok := report["courses"].([]undergradTimetableCourse); ok {
+				termVal, _ := report["term"].(string)
+				curWeek, _ := report["current_week"].(int)
+				writeTimetableCache(termVal, curWeek, courses)
+				if strings.TrimSpace(dayFilter) != "" {
+					if targetWD, wdLabel, err := resolveDayFilter(dayFilter, shanghaiNow()); err == nil && targetWD > 0 {
+						filtered := make([]undergradTimetableCourse, 0, len(courses))
+						for _, c := range courses {
+							if c.Weekday == targetWD {
+								filtered = append(filtered, c)
+							}
+						}
+						report["courses"] = filtered
+						report["count"] = len(filtered)
+						report["empty"] = len(filtered) == 0
+						report["day_filter"] = wdLabel
+					}
+				}
+			}
 			if newSpace {
 				finishLookup(cmd.Context(), reply)
 			}
@@ -315,4 +341,43 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		}
 		return result{body: report}, nil
 	})
+}
+
+func resolveDayFilter(raw string, now time.Time) (int, string, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return 0, "", nil
+	}
+	names := []string{"", "周一", "周二", "周三", "周四", "周五", "周六", "周日"}
+	goWeekday := func(t time.Time) int {
+		w := int(t.Weekday())
+		if w == 0 {
+			return 7
+		}
+		return w
+	}
+	switch s {
+	case "today", "今天", "今日":
+		w := goWeekday(now)
+		return w, names[w], nil
+	case "tomorrow", "明天", "明日":
+		w := goWeekday(now.AddDate(0, 0, 1))
+		return w, names[w], nil
+	case "1", "周一", "星期一", "mon", "monday":
+		return 1, "周一", nil
+	case "2", "周二", "星期二", "tue", "tuesday":
+		return 2, "周二", nil
+	case "3", "周三", "星期三", "wed", "wednesday":
+		return 3, "周三", nil
+	case "4", "周四", "星期四", "thu", "thursday":
+		return 4, "周四", nil
+	case "5", "周五", "星期五", "fri", "friday":
+		return 5, "周五", nil
+	case "6", "周六", "星期六", "sat", "saturday":
+		return 6, "周六", nil
+	case "7", "周日", "周天", "星期日", "星期天", "sun", "sunday":
+		return 7, "周日", nil
+	default:
+		return 0, "", errors.New("--day 只能是 today、tomorrow、1..7 或 周一..周日")
+	}
 }

@@ -52,6 +52,11 @@ var integrations = []integration{
 	{"生活指南", "", []string{"seu-cli campus guide"}, "检索常用电话、AED 和快递指引，查询 SEU Wiki 条目与热点。"},
 	{"学生公寓", "", []string{"seu-cli campus dorm"}, "提供宿舍电费、住宿管理和归寝入口指引。"},
 	{"预约系统", "", []string{"seu-cli classrooms find", "seu-cli library rooms"}, "查找空闲教室和研修间，使用对应预约子命令预览操作。"},
+	{"今日简报", "", []string{"seu-cli today", "seu-cli today --offline"}, "一站式汇总今日课表、最新通知讲座与数智东南桌面消息。"},
+	{"公开通知与讲座", "https://jwc.seu.edu.cn/", []string{"seu-cli notices list", "seu-cli notices fetch", "seu-cli notices sync", "seu-cli notices digest"}, "无需登录抓取、同步与检索全校公开通知与学术讲座。"},
+	{"本科评教", evaluationEntry, []string{"seu-cli evaluation"}, "查询本科待评教课程与历史评教记录。"},
+	{"财务缴费与票据", "https://caiwuchujf.seu.edu.cn/", []string{"seu-cli finance bills", "seu-cli finance invoices", "seu-cli finance projects", "seu-cli finance reimbursements", "seu-cli finance remuneration"}, "查询财务处应缴欠费、已缴记录、电子票据及综合信息平台项目与报销。"},
+	{"本地配置与自动登录", "", []string{"seu-cli config init", "seu-cli config get", "seu-cli config set", "seu-cli auth setup"}, "管理本地默认校区/学段/输出格式偏好，以及安全凭据库自动登录配置。"},
 	{"MCP Server", "", []string{"seu-cli mcp"}, "通过标准输入输出向 Agent 提供已启用的工具。"},
 }
 

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -163,32 +165,86 @@ func decodeUndergradGrades(reply browserReply) (object, error) {
 	if decoded.State != "ok" || decoded.Courses == nil {
 		return nil, errors.New("invalid undergrad grades")
 	}
-	var totalCredits, earnedCredits float64
+	type termAgg struct {
+		count, passed, failed  int
+		totalCred, earnedCred  float64
+		weightedSum, gradedSum float64
+	}
+	var totalCredits, earnedCredits, weightedSum, gradedCredits float64
 	passedCount := 0
+	termMap := map[string]*termAgg{}
 	for _, c := range decoded.Courses {
+		tKey := strings.TrimSpace(c.Term)
+		if tKey == "" {
+			tKey = "未知学期"
+		}
+		agg := termMap[tKey]
+		if agg == nil {
+			agg = &termAgg{}
+			termMap[tKey] = agg
+		}
+		agg.count++
 		if c.Credits > 0 {
 			totalCredits += c.Credits
+			agg.totalCred += c.Credits
 			if c.Passed {
 				earnedCredits += c.Credits
+				agg.earnedCred += c.Credits
+			}
+			if numScore, ok := parseNumericScore(c.Score); ok {
+				weightedSum += numScore * c.Credits
+				gradedCredits += c.Credits
+				agg.weightedSum += numScore * c.Credits
+				agg.gradedSum += c.Credits
 			}
 		}
 		if c.Passed {
 			passedCount++
+			agg.passed++
+		} else {
+			agg.failed++
 		}
 	}
 	round2 := func(v float64) float64 { return math.Round(v*100) / 100 }
+	termKeys := make([]string, 0, len(termMap))
+	for k := range termMap {
+		termKeys = append(termKeys, k)
+	}
+	sort.Strings(termKeys)
+	byTerm := make([]object, 0, len(termKeys))
+	for _, k := range termKeys {
+		agg := termMap[k]
+		entry := object{
+			"term":           k,
+			"course_count":   agg.count,
+			"passed_count":   agg.passed,
+			"failed_count":   agg.failed,
+			"total_credits":  round2(agg.totalCred),
+			"earned_credits": round2(agg.earnedCred),
+		}
+		if agg.gradedSum > 0 {
+			entry["weighted_avg_score"] = round2(agg.weightedSum / agg.gradedSum)
+		}
+		byTerm = append(byTerm, entry)
+	}
+	creditSummary := object{
+		"total_credits":  round2(totalCredits),
+		"earned_credits": round2(earnedCredits),
+		"course_count":   len(decoded.Courses),
+		"passed_count":   passedCount,
+		"failed_count":   len(decoded.Courses) - passedCount,
+		"by_term":        byTerm,
+	}
+	if gradedCredits > 0 {
+		creditSummary["weighted_avg_score"] = round2(weightedSum / gradedCredits)
+	}
 	report := object{
-		"state":   "ok",
-		"level":   "undergrad",
-		"service": "本科成绩",
-		"term":    decoded.Term,
-		"courses": decoded.Courses,
-		"credit_summary": object{
-			"total_credits":  round2(totalCredits),
-			"earned_credits": round2(earnedCredits),
-			"course_count":   len(decoded.Courses),
-			"passed_count":   passedCount,
-		},
+		"state":          "ok",
+		"level":          "undergrad",
+		"service":        "本科成绩",
+		"term":           decoded.Term,
+		"courses":        decoded.Courses,
+		"credit_summary": creditSummary,
 	}
 	if raw, ok := reply["space"]; ok {
 		report["space"] = raw
@@ -296,4 +352,26 @@ func addUndergradServices(group *cobra.Command, commands *registry) {
 			return result{body: item.body}, nil
 		})
 	}
+}
+
+func parseNumericScore(v any) (float64, bool) {
+	switch tv := v.(type) {
+	case float64:
+		if !math.IsNaN(tv) && !math.IsInf(tv, 0) && tv >= 0 && tv <= 100 {
+			return tv, true
+		}
+	case int:
+		if tv >= 0 && tv <= 100 {
+			return float64(tv), true
+		}
+	case string:
+		s := strings.TrimSpace(tv)
+		if s == "" {
+			return 0, false
+		}
+		if n, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 && n <= 100 {
+			return n, true
+		}
+	}
+	return 0, false
 }

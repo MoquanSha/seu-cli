@@ -71,3 +71,57 @@ func writeCachedStudentLevel(level string) {
 	}
 	_ = os.WriteFile(p, data, 0600)
 }
+
+type timetableCacheDoc struct {
+	Term        string                     `json:"term"`
+	CurrentWeek int                        `json:"current_week,omitempty"`
+	UpdatedAt   time.Time                  `json:"updated_at"`
+	Courses     []undergradTimetableCourse `json:"courses"`
+}
+
+func timetableCachePath() (string, error) {
+	if custom := strings.TrimSpace(os.Getenv("SEU_CLI_TIMETABLE_CACHE")); custom != "" {
+		return custom, nil
+	}
+	home, err := currentHomeDir()
+	if err != nil || home == "" {
+		return "", err
+	}
+	return filepath.Join(home, ".seu-cli", "timetable-cache.json"), nil
+}
+
+func writeTimetableCache(term string, currentWeek int, courses []undergradTimetableCourse) {
+	if callBrowserHook != nil && strings.TrimSpace(os.Getenv("SEU_CLI_TIMETABLE_CACHE")) == "" {
+		return
+	}
+	p, err := timetableCachePath()
+	if err != nil || p == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		return
+	}
+	safeCourses := make([]undergradTimetableCourse, 0, len(courses))
+	for _, c := range courses {
+		safeCourses = append(safeCourses, undergradTimetableCourse{
+			CourseName:   c.CourseName,
+			CourseCode:   c.CourseCode,
+			Teacher:      c.Teacher,
+			Location:     c.Location,
+			Weekday:      c.Weekday,
+			StartSection: c.StartSection,
+			EndSection:   c.EndSection,
+			WeeksText:    c.WeeksText,
+		})
+	}
+	data, err := json.MarshalIndent(timetableCacheDoc{
+		Term:        term,
+		CurrentWeek: currentWeek,
+		UpdatedAt:   time.Now().UTC(),
+		Courses:     safeCourses,
+	}, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(p, append(data, '\n'), 0600)
+}
