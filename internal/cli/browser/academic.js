@@ -226,8 +226,7 @@ async function readExams(page, timeout) {
     && sameAcademicPath(route.pathname, entry);
   if (await atLogin(page)) return { state: "login_required" };
   if (!onEntry(await page.evaluate(academicRoute).catch(() => null))) {
-    await open(page, academicOrigin + entry);
-    if (await atLogin(page)) return { state: "login_required" };
+    if (await open(page, academicOrigin + entry)) return { state: "login_required" };
     if (!onEntry(await page.evaluate(academicRoute).catch(() => null))) {
       return { state: "route_unverified" };
     }
@@ -247,8 +246,7 @@ async function readTimetable(page, timeout) {
     && sameAcademicPath(route.pathname, entry);
   if (await atLogin(page)) return { state: "login_required" };
   if (!onEntry(await page.evaluate(academicRoute).catch(() => null))) {
-    await open(page, academicOrigin + entry);
-    if (await atLogin(page)) return { state: "login_required" };
+    if (await open(page, academicOrigin + entry)) return { state: "login_required" };
     if (!onEntry(await page.evaluate(academicRoute).catch(() => null))) {
       return { state: "route_unverified" };
     }

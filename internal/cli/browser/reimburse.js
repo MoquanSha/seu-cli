@@ -832,8 +832,11 @@ async function reimbursePage(task, newSpace) {
 async function reimburseEnter(page) {
   const probe = { origin: reimburseOrigin, menuFunction: reimburseMenuFunction };
   const first = await page.evaluate(reimburseTopView, probe).catch(() => null);
-  if (!first || !first.origin_ok) await open(page, reimburseEntry);
-  if (await atLogin(page)) return { state: "login_required", reason: "signon_page" };
+  if (!first || !first.origin_ok) {
+    if (await open(page, reimburseEntry)) return { state: "login_required", reason: "signon_page" };
+  } else if (await atLogin(page)) {
+    return { state: "login_required", reason: "signon_page" };
+  }
   const deadline = Date.now() + reimburseWaitMs;
   let last = first;
   while (Date.now() < deadline) {

@@ -472,7 +472,7 @@ func TestSportsSchema(t *testing.T) {
 		flag := object(parameter.(map[string]any))
 		flags[flag["name"].(string)] = flag
 	}
-	if len(flags) != 10 || flags["resources"]["type"] != "boolean" || flags["resource"]["default"] != "" || flags["campus"] == nil || flags["keyword"] == nil || flags["include-test"] == nil ||
+	if len(flags) != 11 || flags["resources"]["type"] != "boolean" || flags["refresh"]["type"] != "boolean" || flags["resource"]["default"] != "" || flags["campus"] == nil || flags["keyword"] == nil || flags["include-test"] == nil ||
 		flags["limit"]["type"] != "integer" || flags["limit"]["default"] != float64(0) ||
 		flags["offset"]["type"] != "integer" || flags["space"]["default"] != nil ||
 		flags["resume"]["type"] != "boolean" {

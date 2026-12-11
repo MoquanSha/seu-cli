@@ -204,27 +204,41 @@ async function evaluationCollect(options) {
   const termCode = termGroup.rows[0].CSZA;
 
   // 2) 其余只读查询。
-  const serverTime = group(
-    await post(options.endpoints.serverTime, {}), "cxdqfwqsj", "server_time", options.fields.serverTime);
-  const terms = group(
-    await post(options.endpoints.terms, { "*order": options.termOrder }), "xnxqzd", "terms", null);
-  const pendingCounts = group(
-    await post(options.endpoints.pendingCounts, { XNXQDM: termCode }),
-    "cxxspjwcqk", "counts.pending", options.fields.pendingCounts);
-  const historyCounts = group(
-    await post(options.endpoints.historyCounts, { XNXQDM: termCode }),
-    "cxxslsjlsl", "counts.history", options.fields.historyCounts);
-  const unreadFeedback = group(
-    await post(options.endpoints.unreadFeedback, {}),
-    "cxwckfksl", "counts.unread_feedback", options.fields.unreadFeedback);
-  const pending = group(
-    await post(options.endpoints.questionnaires, {
+  const [
+    serverTimeReply,
+    termsReply,
+    pendingCountsReply,
+    historyCountsReply,
+    unreadFeedbackReply,
+    pendingReply,
+    historyReply,
+  ] = await Promise.all([
+    post(options.endpoints.serverTime, {}),
+    post(options.endpoints.terms, { "*order": options.termOrder }),
+    post(options.endpoints.pendingCounts, { XNXQDM: termCode }),
+    post(options.endpoints.historyCounts, { XNXQDM: termCode }),
+    post(options.endpoints.unreadFeedback, {}),
+    post(options.endpoints.questionnaires, {
       XNXQDM: termCode, SFPG: "0", ...options.listFilters,
-    }), "cxdwpj", "pending", options.fields.questionnaires);
-  const history = group(
-    await post(options.endpoints.questionnaires, {
+    }),
+    post(options.endpoints.questionnaires, {
       XNXQDM: termCode, SFPG: "1", ...options.listFilters,
-    }), "cxdwpj", "history", options.fields.questionnaires);
+    }),
+  ]);
+  const serverTime = group(
+    serverTimeReply, "cxdqfwqsj", "server_time", options.fields.serverTime);
+  const terms = group(
+    termsReply, "xnxqzd", "terms", null);
+  const pendingCounts = group(
+    pendingCountsReply, "cxxspjwcqk", "counts.pending", options.fields.pendingCounts);
+  const historyCounts = group(
+    historyCountsReply, "cxxslsjlsl", "counts.history", options.fields.historyCounts);
+  const unreadFeedback = group(
+    unreadFeedbackReply, "cxwckfksl", "counts.unread_feedback", options.fields.unreadFeedback);
+  const pending = group(
+    pendingReply, "cxdwpj", "pending", options.fields.questionnaires);
+  const history = group(
+    historyReply, "cxdwpj", "history", options.fields.questionnaires);
 
   return {
     state: "ok",

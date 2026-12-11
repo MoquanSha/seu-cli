@@ -15,7 +15,7 @@ const emitted = [];
 const emit = value => emitted.push(value);
 const input = { view: "pending", space: null, resume: false };
 const opened = [];
-async function open(_page, url) { opened.push(url); }
+async function open(_page, url) { opened.push(url); return atLoginReply; }
 let atLoginReply = false;
 async function atLogin() { return atLoginReply; }
 let lookupReply = null;

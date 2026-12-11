@@ -6,6 +6,129 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
+async function getVersion(port) {
+  if (!port) return null;
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/json/version`);
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function closeBrowserOverCdp(wsUrl) {
+  if (!wsUrl || typeof WebSocket === 'undefined') return;
+  await new Promise(resolve => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { ws?.close(); } catch {}
+      resolve();
+    };
+    const timer = setTimeout(finish, 3000);
+    timer.unref?.();
+    let ws = null;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch {
+      finish();
+      return;
+    }
+    ws.onopen = () => {
+      try {
+        ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+      } catch {
+        finish();
+      }
+    };
+    ws.onmessage = e => {
+      try {
+        const m = JSON.parse(e.data);
+        if (m.id === 1) finish();
+      } catch {}
+    };
+    ws.onerror = finish;
+    ws.onclose = finish;
+  });
+}
+
+async function runIdleReaper() {
+  const profileArg = process.argv.find(a => a.startsWith('--profile='))?.slice('--profile='.length);
+  const reaperProfile = (profileArg || process.env.SEU_CLI_REAPER_PROFILE || '').trim()
+    || path.join(os.homedir(), '.seu-cli', 'chrome-profile');
+  fs.mkdirSync(reaperProfile, { recursive: true, mode: 0o700 });
+  const reaperPidFile = path.join(reaperProfile, 'reaper.pid');
+  const lastUsedFile = path.join(reaperProfile, 'last-used.txt');
+  const portRecordFile = path.join(reaperProfile, 'devtools-port.json');
+  const pollMs = Number(process.env.SEU_CLI_IDLE_POLL_MS) > 0 ? Number(process.env.SEU_CLI_IDLE_POLL_MS) : 60_000;
+  const idleMs = Number(process.env.SEU_CLI_IDLE_TIMEOUT_MS) > 0 ? Number(process.env.SEU_CLI_IDLE_TIMEOUT_MS) : 15 * 60 * 1000;
+
+  const cleanupReaperPid = () => {
+    try {
+      const recorded = Number(fs.readFileSync(reaperPidFile, 'utf8').trim());
+      if (!recorded || recorded === process.pid) {
+        fs.unlinkSync(reaperPidFile);
+      }
+    } catch {}
+  };
+
+  try {
+    fs.writeFileSync(reaperPidFile, String(process.pid), { mode: 0o600 });
+  } catch {
+    process.exit(0);
+  }
+
+  for (;;) {
+    await new Promise(r => setTimeout(r, pollMs));
+    try {
+      const recorded = Number(fs.readFileSync(reaperPidFile, 'utf8').trim());
+      if (recorded && recorded !== process.pid) {
+        try {
+          process.kill(recorded, 0);
+          process.exit(0);
+        } catch {}
+      }
+    } catch {}
+
+    let savedPort = null;
+    try {
+      savedPort = JSON.parse(fs.readFileSync(portRecordFile, 'utf8')).port;
+    } catch {}
+
+    const ver = await getVersion(savedPort);
+    if (ver === null) {
+      cleanupReaperPid();
+      process.exit(0);
+    }
+
+    let lastUsed = 0;
+    try {
+      lastUsed = Number(fs.readFileSync(lastUsedFile, 'utf8').trim());
+    } catch {}
+    if (!Number.isFinite(lastUsed) || lastUsed <= 0) {
+      try {
+        fs.writeFileSync(lastUsedFile, String(Date.now()), { mode: 0o600 });
+      } catch {}
+      continue;
+    }
+
+    if (Date.now() - lastUsed >= idleMs) {
+      await closeBrowserOverCdp(ver.webSocketDebuggerUrl);
+      await new Promise(r => setTimeout(r, 500));
+      try { fs.unlinkSync(portRecordFile); } catch {}
+      cleanupReaperPid();
+      process.exit(0);
+    }
+  }
+}
+
+if (process.argv.includes('--idle-reaper')) {
+  await runIdleReaper();
+  process.exit(0);
+}
+
 const rawInput = fs.readFileSync(0, 'utf8');
 const payload = JSON.parse(rawInput);
 
@@ -31,18 +154,57 @@ function findChrome() {
   return candidates[0];
 }
 
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
 const profile = payload.profile || path.join(os.homedir(), '.seu-cli', 'chrome-profile');
 fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
 const record = path.join(profile, 'devtools-port.json');
-
-async function getVersion(port) {
-  if (!port) return null;
+const lastUsedFile = path.join(profile, 'last-used.txt');
+const reaperPidFile = path.join(profile, 'reaper.pid');
+const touchLastUsed = () => {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/json/version`);
-    return r.ok ? await r.json() : null;
-  } catch {
-    return null;
-  }
+    fs.writeFileSync(lastUsedFile, String(Date.now()), { mode: 0o600 });
+  } catch {}
+};
+touchLastUsed();
+
+const action = payload.input?.action;
+
+function ensureIdleReaper() {
+  if (action === 'login') return;
+  try {
+    const existingPid = Number(fs.readFileSync(reaperPidFile, 'utf8').trim());
+    if (isPidAlive(existingPid)) return;
+  } catch {}
+  const reaperSource = [
+    "import fs from 'node:fs';",
+    "import os from 'node:os';",
+    "import path from 'node:path';",
+    getVersion.toString(),
+    closeBrowserOverCdp.toString(),
+    runIdleReaper.toString(),
+    'await runIdleReaper();',
+  ].join('\n');
+  try {
+    const reaper = spawn(
+      process.execPath,
+      ['--input-type=module', '-e', reaperSource, '--', '--idle-reaper', `--profile=${profile}`],
+      {
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env, SEU_CLI_REAPER_PROFILE: profile },
+      },
+    );
+    reaper.unref();
+  } catch {}
 }
 
 let port = null;
@@ -78,6 +240,8 @@ if (!version) {
   fs.writeFileSync(record, JSON.stringify({ port }), { mode: 0o600 });
 }
 
+ensureIdleReaper();
+
 async function listPageTargets() {
   const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   return Array.isArray(list) ? list.filter(t => t.type === 'page') : [];
@@ -89,11 +253,13 @@ if (!target) {
   target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
 }
 
-const action = payload.input?.action;
 const pagesMap = new Map();
 const targetPages = new Map();
 const openedPages = [];
+const extraTargetIds = new Set();
 let popupSeq = 0;
+let extraTabSeq = 0;
+let handedOffToUser = false;
 
 function resolveInPageFn(spec, mode, value) {
   const docs = [document];
@@ -197,8 +363,11 @@ async function createPage(wsUrl, initialUrl, targetId) {
   });
 
   let seq = 0;
+  let cachedUrl = initialUrl || 'about:blank';
+  let knownIdsPromise = null;
   const pending = new Map();
   const eventWaiters = new Map();
+  const activeTimers = new Set();
 
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
@@ -207,6 +376,11 @@ async function createPage(wsUrl, initialUrl, targetId) {
       pending.delete(m.id);
       m.error ? p.reject(new Error(m.error.message || 'cdp_error')) : p.resolve(m.result);
       return;
+    }
+    if (m.method === 'Page.frameNavigated' && !m.params?.frame?.parentId && m.params?.frame?.url) {
+      cachedUrl = m.params.frame.url;
+    } else if (m.method === 'Page.navigatedWithinDocument' && m.params?.url) {
+      cachedUrl = m.params.url;
     }
     if (m.method && eventWaiters.has(m.method)) {
       const list = eventWaiters.get(m.method);
@@ -224,9 +398,15 @@ async function createPage(wsUrl, initialUrl, targetId) {
   function waitForCdpEvent(method, timeoutMs = 15000) {
     return new Promise(resolve => {
       const list = eventWaiters.get(method) || [];
-      const timer = setTimeout(() => resolve(null), timeoutMs);
+      const timer = setTimeout(() => {
+        activeTimers.delete(timer);
+        resolve(null);
+      }, timeoutMs);
+      timer.unref?.();
+      activeTimers.add(timer);
       const wrapped = params => {
         clearTimeout(timer);
+        activeTimers.delete(timer);
         resolve(params);
       };
       list.push(wrapped);
@@ -234,18 +414,13 @@ async function createPage(wsUrl, initialUrl, targetId) {
     });
   }
 
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await send('Network.enable');
+  await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Network.enable')]);
 
   if (action !== 'login' && action !== 'auto') {
     await send('Network.setBlockedURLs', {
       urls: ['*.png', '*.jpg', '*.jpeg', '*.gif', '*.webp', '*.woff', '*.woff2', '*.ttf', '*.mp4'],
     }).catch(() => {});
   }
-
-  let cachedUrl = initialUrl || 'about:blank';
-  let knownIdsPromise = null;
 
   async function evalInPage(fn, arg) {
     const expression = typeof fn === 'function'
@@ -263,6 +438,9 @@ async function createPage(wsUrl, initialUrl, targetId) {
     const added = current.find(t => !baselineIds.has(t.id) && t.webSocketDebuggerUrl);
     if (!added) return null;
     if (targetPages.has(added.id)) return targetPages.get(added.id);
+    if (added.id && added.id !== target.id) {
+      extraTargetIds.add(added.id);
+    }
     const label = `popup-${++popupSeq}`;
     const popupPage = await createPage(added.webSocketDebuggerUrl, added.url, added.id);
     popupPage.__label = label;
@@ -274,15 +452,15 @@ async function createPage(wsUrl, initialUrl, targetId) {
   const pageObj = {
     __targetId: targetId,
     goto: async (url, opts = {}) => {
+      const prevUrl = cachedUrl;
       const loaded = waitForCdpEvent('Page.loadEventFired', opts.timeout || 15000);
       await send('Page.navigate', { url });
       await loaded;
-      cachedUrl = await evalInPage(() => location.href).catch(() => url);
+      cachedUrl = await evalInPage(() => location.href).catch(() => (cachedUrl !== prevUrl ? cachedUrl : url));
     },
     url: () => cachedUrl,
     evaluate: async (fn, arg) => {
       const val = await evalInPage(fn, arg);
-      cachedUrl = await evalInPage(() => location.href).catch(() => cachedUrl);
       return val;
     },
     waitForFunction: async (fn, arg, opts = {}) => {
@@ -331,6 +509,9 @@ async function createPage(wsUrl, initialUrl, targetId) {
         return fn(s, 'click', null);
       }, [resolveInPageFn.toString(), sel]);
       await new Promise(r => setTimeout(r, 250));
+      if (clicked) {
+        cachedUrl = await evalInPage(() => location.href).catch(() => cachedUrl);
+      }
       const adopted = await adoptNewTarget(baseline).catch(() => null);
       return {
         clicked: Boolean(clicked),
@@ -343,7 +524,11 @@ async function createPage(wsUrl, initialUrl, targetId) {
     }, [resolveInPageFn.toString(), sel, val]),
     content: async () => evalInPage(() => document.documentElement?.outerHTML || ''),
     frames: () => [],
-    close: () => { try { ws.close(); } catch {} },
+    close: () => {
+      for (const timer of activeTimers) clearTimeout(timer);
+      activeTimers.clear();
+      try { ws.close(); } catch {}
+    },
   };
   openedPages.push(pageObj);
   if (targetId) targetPages.set(targetId, pageObj);
@@ -360,11 +545,21 @@ const task = {
   ownership: 'agent',
   page: label => (label && pagesMap.has(label) ? pagesMap.get(label) : page),
   pages: async () => [...openedPages],
-  newPage: async () => page,
+  newPage: async () => {
+    const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+    if (created?.id && created.id !== target.id) {
+      extraTargetIds.add(created.id);
+    }
+    const label = `tab-${++extraTabSeq}`;
+    const newPageObj = await createPage(created.webSocketDebuggerUrl, created.url || 'about:blank', created.id);
+    newPageObj.__label = label;
+    pagesMap.set(label, newPageObj);
+    return newPageObj;
+  },
   tabs: async () => [{ label: 'main', url: page.url(), page }],
   adopt: async () => page,
-  handOff: async () => {},
-  handOver:async()=>{},
+  handOff: async () => { handedOffToUser = true; },
+  handOver:async()=>{ handedOffToUser = true; },
   finish:async()=>{},
 };
 
@@ -389,5 +584,11 @@ try {
 } catch (err) {
   console.log('SEU_CLI_RESULT ' + JSON.stringify({ state: 'browser_error', reason: String(err?.message || err) }));
 } finally {
+  touchLastUsed();
   for (const p of openedPages) p.close();
+  if (globalThis.input?.auto_finish && action !== 'login' && !handedOffToUser && extraTargetIds.size > 0) {
+    await Promise.all(
+      [...extraTargetIds].map(id => fetch(`http://127.0.0.1:${port}/json/close/${id}`).catch(() => {})),
+    );
+  }
 }

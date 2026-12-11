@@ -49,6 +49,20 @@ const financeFailureOrder = [
 
 const financeSleep = () => new Promise(resolve => setTimeout(resolve, 250));
 
+async function mapLimit(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const workerCount = Math.min(limit, items.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (next < items.length) {
+      const idx = next++;
+      results[idx] = await fn(items[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 function financeWorst(states) {
   for (const state of financeFailureOrder) {
     if (states.includes(state)) return state;
@@ -306,9 +320,10 @@ async function financeReady(page, timeout = 20000) {
   const tokenOptions = { origin: financeOrigin, storeKey: financeStoreKey, tokenField: financeTokenField };
   const first = await page.evaluate(financeTokenView, tokenOptions).catch(() => null);
   if (!first || !first.origin_ok || first.store !== "ok" || !first.token) {
-    await open(page, financeEntry);
+    if (await open(page, financeEntry)) return { state: "login_required", reason: "signon_page" };
+  } else if (await atLogin(page)) {
+    return { state: "login_required", reason: "signon_page" };
   }
-  if (await atLogin(page)) return { state: "login_required", reason: "signon_page" };
   const deadline = Date.now() + timeout;
   let last = first;
   while (Date.now() < deadline) {
@@ -383,8 +398,7 @@ async function financePaidRecords(page, items, sent, options) {
     };
   }
   const processed = items.rows.slice(0, financeMaxItems);
-  const records = [];
-  for (const row of processed) {
+  const records = await mapLimit(processed, 4, async row => {
     const feeord = row.feeord ?? null;
     const feeitemdeford = row.feeitemdeford ?? null;
     const attempts = [];
@@ -414,14 +428,14 @@ async function financePaidRecords(page, items, sent, options) {
       group = shaped;
       if (shaped.state !== "ok" || shaped.rows.length) break;
     }
-    records.push({
+    return {
       feeord,
       feeitemdeford,
       feeitemname: row.feeitemname ?? null,
       ...group,
       attempts,
-    });
-  }
+    };
+  });
   const states = records.map(record => record.state);
   const worst = financeWorst(states);
   return {
@@ -440,12 +454,11 @@ async function financeDueDetails(page, departments, options) {
     return { state: departments.state, endpoint: departments.endpoint, reason: departments.reason ?? null, details: [] };
   }
   const processed = departments.rows.slice(0, financeMaxItems);
-  const details = [];
-  for (const row of processed) {
+  const details = await mapLimit(processed, 4, async row => {
     const sysId = row.sysId ?? null;
     const reply = await financeQuery(page, "userfee", { sysId });
-    details.push({ sysId, sysName: row.sysName ?? null, ...financeDetailGroup(reply, "userfee") });
-  }
+    return { sysId, sysName: row.sysName ?? null, ...financeDetailGroup(reply, "userfee") };
+  });
   const worst = financeWorst(details.map(detail => detail.state));
   return {
     state: worst ?? "ok",
@@ -461,8 +474,12 @@ async function financeBills(page, options) {
   const login = financeLoginCheck(await financeQuery(page, "getUser", {}));
   if (login.state !== "ok") return { state: login.state, login_check: login };
 
-  const departments = financeListGroup(await financeQuery(page, "sysId", sent), "sysId", sent);
-  const items = financeListGroup(await financeQuery(page, "billFeeList", sent), "billFeeList", sent);
+  const [sysIdReply, billFeeListReply] = await Promise.all([
+    financeQuery(page, "sysId", sent),
+    financeQuery(page, "billFeeList", sent),
+  ]);
+  const departments = financeListGroup(sysIdReply, "sysId", sent);
+  const items = financeListGroup(billFeeListReply, "billFeeList", sent);
   const details = options.dueDetail
     ? await financeDueDetails(page, departments, options)
     : { state: "skipped", endpoint: financeEndpoints.userfee, details: [], truncated: false };

@@ -132,10 +132,11 @@ async function readLoans(page, timeout = 12000) {
   // 每次都从检索页开始走完整条只读路径，不复用停在别处的文档。
   let current = await page.evaluate(libraryRoute).catch(() => null);
   if (!current || current.origin !== loansOrigin || current.path !== loansStartPath) {
-    await open(page, input.url);
+    if (await open(page, input.url)) return { state: "login_required" };
     current = await page.evaluate(libraryRoute).catch(() => null);
+  } else if (await atLogin(page)) {
+    return { state: "login_required" };
   }
-  if (await atLogin(page)) return { state: "login_required" };
   if (!current || current.origin !== loansOrigin) {
     return { state: "origin_unverified", path: current?.path };
   }
@@ -175,10 +176,11 @@ function roomsProbe({ origin, menuLabel, campus }) {
 async function readRooms(page, campus, timeout = 12000) {
   let current = await page.evaluate(libraryRoute).catch(() => null);
   if (!current || current.origin !== roomsOrigin) {
-    await open(page, input.url);
+    if (await open(page, input.url)) return { state: "login_required" };
     current = await page.evaluate(libraryRoute).catch(() => null);
+  } else if (await atLogin(page)) {
+    return { state: "login_required" };
   }
-  if (await atLogin(page)) return { state: "login_required" };
   if (current?.origin !== roomsOrigin) current = await page.evaluate(libraryRoute).catch(() => null);
   if (!current || current.origin !== roomsOrigin) {
     return { state: "origin_unverified", path: current?.path };

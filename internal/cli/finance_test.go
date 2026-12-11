@@ -115,7 +115,7 @@ async function fetch(url, options) {
 }
 let document = { body: { innerText: "" } };
 const opened = [];
-async function open(_page, url) { opened.push(url); return false; }
+async function open(_page, url) { opened.push(url); return atLoginReply; }
 let atLoginReply = false;
 async function atLogin() { return atLoginReply; }
 let lookupReply = null;

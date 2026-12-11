@@ -23,13 +23,28 @@ var campusCalendarBaseURL = defaultCampusCalendarOrigin
 var calendarYearFindRe = regexp.MustCompile(`(\d{4})-(\d{4})`)
 var calendarYearTitleRe = regexp.MustCompile(`^东南大学(\d{4})-(\d{4})学年校历$`)
 
+var campusCalendarTransport = func() *http.Transport {
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		tr := base.Clone()
+		tr.MaxIdleConnsPerHost = 4
+		tr.IdleConnTimeout = 60 * time.Second
+		return tr
+	}
+	return &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     60 * time.Second,
+	}
+}()
+
 func fetchCampusCalendarHTTP(ctx context.Context, wantedYear string) result {
 	base, err := url.Parse(strings.TrimSuffix(campusCalendarBaseURL, "/"))
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
 		return result{body: object{"state": "origin_unverified"}, code: 1}
 	}
 	client := &http.Client{
-		Timeout: 15 * time.Second,
+		Timeout:   15 * time.Second,
+		Transport: campusCalendarTransport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("too many redirects")

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +17,10 @@ import (
 var readAcademicScript string
 
 const (
-	academicExamsEntry     = "https://ehall.seu.edu.cn/gsapp/sys/wdksapp/*default/index.do"
-	academicTimetableEntry = "https://ehall.seu.edu.cn/gsapp/sys/kbcxappseu/*default/index.do"
+	academicExamsEntry        = "https://ehall.seu.edu.cn/gsapp/sys/wdksapp/*default/index.do"
+	academicTimetableEntry    = "https://ehall.seu.edu.cn/gsapp/sys/kbcxappseu/*default/index.do"
+	academicExamsCacheTTL     = 6 * time.Hour
+	academicTimetableCacheTTL = 24 * time.Hour
 )
 
 type academicTerm struct {
@@ -158,11 +161,22 @@ func addAcademic(root *cobra.Command, commands *registry) {
 	var examsSession sessionFlags
 	examsSession.bind(exams, "考试安排")
 	examsLevel := bindAcademicLevel(exams)
+	var examsRefresh bool
+	exams.Flags().BoolVar(&examsRefresh, "refresh", false, "跳过本地缓存并强制重新获取最新数据")
 	commands.add(group, exams, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		lvl := *examsLevel
 		if lvl == "auto" {
 			if cached := readCachedStudentLevel(); cached != "" {
 				lvl = cached
+			}
+		}
+		initialLvl := lvl
+		examsCacheKey := func(resolvedLvl string) string {
+			return "exams|" + resolvedLvl
+		}
+		if !examsRefresh && !cmd.Flags().Changed("space") {
+			if cached, ok := readResponseCache(examsCacheKey(lvl), academicExamsCacheTTL, false); ok {
+				return result{body: cached}, nil
 			}
 		}
 		input := examsSession.input(cmd)
@@ -203,6 +217,7 @@ func addAcademic(root *cobra.Command, commands *registry) {
 				return result{body: object{"state": "exams_unverified"}, code: 1}, nil
 			}
 			writeCachedStudentLevel("undergrad")
+			writeLevelAwareResponseCache(examsCacheKey, initialLvl, "undergrad", report)
 			if newSpace {
 				finishLookup(cmd.Context(), reply)
 			}
@@ -223,6 +238,7 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		if raw, present := reply["space"]; present {
 			report["space"] = raw
 		}
+		writeLevelAwareResponseCache(examsCacheKey, initialLvl, "grad", report)
 		return result{body: report}, nil
 	})
 
@@ -236,9 +252,11 @@ func addAcademic(root *cobra.Command, commands *registry) {
 	timetableLevel := bindAcademicLevel(timetable)
 	var term, dayFilter string
 	var week int
+	var timetableRefresh bool
 	timetable.Flags().StringVar(&term, "term", "", "学期，例如 2025-2026-3（1=暑期短学期，2=秋，3=春）")
 	timetable.Flags().IntVar(&week, "week", 0, "周次，0 表示当前周")
 	timetable.Flags().StringVar(&dayFilter, "day", "", "按星期筛选（today|tomorrow|1..7|周一..周日）")
+	timetable.Flags().BoolVar(&timetableRefresh, "refresh", false, "跳过本地缓存并强制重新获取最新数据")
 	previousPreRun := timetable.PreRunE
 	timetable.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if previousPreRun != nil {
@@ -261,6 +279,15 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		if lvl == "auto" {
 			if cached := readCachedStudentLevel(); cached != "" {
 				lvl = cached
+			}
+		}
+		initialLvl := lvl
+		timetableCacheKey := func(resolvedLvl string) string {
+			return "timetable|" + resolvedLvl + "|" + strings.TrimSpace(term) + "|" + strconv.Itoa(week)
+		}
+		if !timetableRefresh && !cmd.Flags().Changed("space") {
+			if cached, ok := readResponseCache(timetableCacheKey(lvl), academicTimetableCacheTTL, false); ok {
+				return result{body: applyTimetableDayFilter(cached, dayFilter, shanghaiNow())}, nil
 			}
 		}
 		input := timetableSession.input(cmd)
@@ -305,21 +332,9 @@ func addAcademic(root *cobra.Command, commands *registry) {
 				termVal, _ := report["term"].(string)
 				curWeek, _ := report["current_week"].(int)
 				writeTimetableCache(termVal, curWeek, courses)
-				if strings.TrimSpace(dayFilter) != "" {
-					if targetWD, wdLabel, err := resolveDayFilter(dayFilter, shanghaiNow()); err == nil && targetWD > 0 {
-						filtered := make([]undergradTimetableCourse, 0, len(courses))
-						for _, c := range courses {
-							if c.Weekday == targetWD {
-								filtered = append(filtered, c)
-							}
-						}
-						report["courses"] = filtered
-						report["count"] = len(filtered)
-						report["empty"] = len(filtered) == 0
-						report["day_filter"] = wdLabel
-					}
-				}
 			}
+			writeLevelAwareResponseCache(timetableCacheKey, initialLvl, "undergrad", report)
+			report = applyTimetableDayFilter(report, dayFilter, shanghaiNow())
 			if newSpace {
 				finishLookup(cmd.Context(), reply)
 			}
@@ -339,8 +354,86 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		if raw, present := reply["space"]; present {
 			report["space"] = raw
 		}
+		writeLevelAwareResponseCache(timetableCacheKey, initialLvl, "grad", report)
 		return result{body: report}, nil
 	})
+}
+
+func applyTimetableDayFilter(report object, dayFilter string, now time.Time) object {
+	if report == nil {
+		return nil
+	}
+	out := make(object, len(report)+1)
+	for k, v := range report {
+		out[k] = v
+	}
+	if strings.TrimSpace(dayFilter) == "" {
+		switch courses := report["courses"].(type) {
+		case []undergradTimetableCourse:
+			copied := make([]undergradTimetableCourse, len(courses))
+			copy(copied, courses)
+			out["courses"] = copied
+		case []any:
+			copied := make([]any, len(courses))
+			copy(copied, courses)
+			out["courses"] = copied
+		}
+		return out
+	}
+	if out["level"] != "undergrad" {
+		return out
+	}
+	targetWD, wdLabel, err := resolveDayFilter(dayFilter, now)
+	if err != nil || targetWD <= 0 {
+		return out
+	}
+	switch courses := report["courses"].(type) {
+	case []undergradTimetableCourse:
+		filtered := make([]undergradTimetableCourse, 0, len(courses))
+		for _, c := range courses {
+			if c.Weekday == targetWD {
+				filtered = append(filtered, c)
+			}
+		}
+		out["courses"] = filtered
+		out["count"] = len(filtered)
+		out["empty"] = len(filtered) == 0
+		out["day_filter"] = wdLabel
+	case []any:
+		filtered := make([]any, 0, len(courses))
+		for _, raw := range courses {
+			m, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			if courseMapWeekday(m) == targetWD {
+				cp := make(map[string]any, len(m))
+				for mk, mv := range m {
+					cp[mk] = mv
+				}
+				filtered = append(filtered, cp)
+			}
+		}
+		out["courses"] = filtered
+		out["count"] = len(filtered)
+		out["empty"] = len(filtered) == 0
+		out["day_filter"] = wdLabel
+	}
+	return out
+}
+
+func courseMapWeekday(m map[string]any) int {
+	switch v := m["weekday"].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	default:
+		return 0
+	}
 }
 
 func resolveDayFilter(raw string, now time.Time) (int, string, error) {

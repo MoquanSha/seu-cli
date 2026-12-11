@@ -142,7 +142,6 @@ async function readTasks(page, view, timeout = 12000) {
     // open 会等单点登录的自动跳转走完，返回值就是是否停在登录页。
     if (await open(page, tasksUrl)) return { state: "login_required" };
     current = await route();
-    if (await atLogin(page)) return { state: "login_required" };
     if (!current || current.origin !== tasksOrigin || current.path !== tasksPath) {
       return { state: "route_unverified" };
     }

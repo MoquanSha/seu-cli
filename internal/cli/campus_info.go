@@ -16,6 +16,8 @@ import (
 //go:embed browser/campus_info.js
 var readCampusInfo string
 
+const campusCalendarCacheTTL = 7 * 24 * time.Hour
+
 // replyFieldMissing treats an absent, null, empty string, empty array and empty
 // object alike: a raw "[]" is two bytes long, so a length check would accept it.
 func replyFieldMissing(raw json.RawMessage) bool {
@@ -53,7 +55,9 @@ func addCampusInfo(root *cobra.Command, commands *registry) {
 
 	calendar := &cobra.Command{Use: "calendar", Short: "查询教务处公开校历及其附件", Args: cobra.NoArgs}
 	var year string
+	var refresh bool
 	calendar.Flags().StringVar(&year, "year", "", "学年，例如 2026-2027；省略时读取当前校历页")
+	calendar.Flags().BoolVar(&refresh, "refresh", false, "跳过本地缓存并强制重新获取最新数据")
 	calendar.PreRunE = func(cmd *cobra.Command, _ []string) error {
 		if !cmd.Flags().Changed("year") {
 			return nil
@@ -61,8 +65,19 @@ func addCampusInfo(root *cobra.Command, commands *registry) {
 		return validAcademicYear(year)
 	}
 	commands.add(group, calendar, "none", "read", func(cmd *cobra.Command, _ []string) (result, error) {
+		cacheKey := "calendar|" + strings.TrimSpace(year)
+		extraBypass := campusCalendarBaseURL != defaultCampusCalendarOrigin
+		if !refresh {
+			if cached, ok := readResponseCache(cacheKey, campusCalendarCacheTTL, extraBypass); ok {
+				return result{body: cached}, nil
+			}
+		}
 		if callBrowserHook == nil || campusCalendarBaseURL != defaultCampusCalendarOrigin {
-			return fetchCampusCalendarHTTP(cmd.Context(), year), nil
+			res := fetchCampusCalendarHTTP(cmd.Context(), year)
+			if res.code == 0 {
+				writeResponseCache(cacheKey, asCacheObject(res.body), extraBypass)
+			}
+			return res, nil
 		}
 		reply, err := callBrowser(cmd.Context(), campusBrowser+readCampusInfo,
 			object{"year": year}, 90*time.Second)
@@ -84,7 +99,11 @@ func addCampusInfo(root *cobra.Command, commands *registry) {
 				return result{}, fmt.Errorf("校历结果无法核验。")
 			}
 		}
-		return reply.result("ok"), nil
+		res := reply.result("ok")
+		if res.code == 0 {
+			writeResponseCache(cacheKey, asCacheObject(res.body), extraBypass)
+		}
+		return res, nil
 	})
 
 	shuttle := &cobra.Command{Use: "shuttle", Short: "给出接驳车官方实时入口和可核对的公告来源", Args: cobra.NoArgs}

@@ -152,8 +152,7 @@ async function readGrades(page, timeout = 12000) {
     && sameGradesPath(route.pathname, gradesEntry);
   if (await atLogin(page)) return { state: "login_required" };
   if (!onEntry(await page.evaluate(gradesRoute).catch(() => null))) {
-    await open(page, gradesOrigin + gradesEntry);
-    if (await atLogin(page)) return { state: "login_required" };
+    if (await open(page, gradesOrigin + gradesEntry)) return { state: "login_required" };
     if (!onEntry(await page.evaluate(gradesRoute).catch(() => null))) {
       return { state: "unverified", reason: "route_unverified" };
     }

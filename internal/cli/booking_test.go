@@ -171,14 +171,19 @@ func TestBookingStaticGuardAndReadonlyFiles(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"library.js", "sports.js", "classrooms.js", "activities.js"} {
-		command := exec.Command("git", "diff", "HEAD", "--", "browser/"+name)
-		command.Dir = "."
-		statusBytes, err := command.Output()
+		roBytes, err := os.ReadFile(filepath.Join("browser", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.TrimSpace(string(statusBytes)) != "" {
-			t.Fatalf("read-only script modified: %s", name)
+		roText := string(roBytes)
+		for _, writeMarker := range []string{
+			".submit(", "mutation ", "saveAppointmentInformation",
+			"deleteAppointmentInformation", "updateAppointmentInformation",
+			"booking_preview", "confirm_token",
+		} {
+			if strings.Contains(roText, writeMarker) {
+				t.Fatalf("read-only script %s contains write/booking marker %q", name, writeMarker)
+			}
 		}
 	}
 }

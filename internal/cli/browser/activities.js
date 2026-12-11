@@ -145,82 +145,76 @@ async function activitiesCollect(options) {
   }
   const menus = decoded.menus;
 
-  // 2) 首页校园活动列表。
-  let campus = null;
-  const campusReply = asJson(await read(options.campusPath, { method: "GET", headers }));
-  if (campusReply.state !== "json") {
-    campus = {
-      key: "campus_activities", state: campusReply.state, endpoint: options.campusPath,
-      status: campusReply.status ?? null, reason: campusReply.reason ?? null,
-    };
-  } else {
+  // 2) 首页校园活动列表与 3) 三个子页面并发读取（保持 lists 严格按 targets 顺序）。
+  const collectCampus = async () => {
+    const campusReply = asJson(await read(options.campusPath, { method: "GET", headers }));
+    if (campusReply.state !== "json") {
+      return {
+        key: "campus_activities", state: campusReply.state, endpoint: options.campusPath,
+        status: campusReply.status ?? null, reason: campusReply.reason ?? null,
+      };
+    }
     const payload = campusReply.payload;
     const extend = payload.extend;
     const list = isObject(extend) ? extend.hdList : undefined;
     if (!codeOk(payload.code) || payload.success !== true) {
-      campus = {
+      return {
         key: "campus_activities", state: "request_rejected", endpoint: options.campusPath,
         code: payload.code ?? null, success: payload.success ?? null,
       };
-    } else if (!Array.isArray(list)) {
-      campus = {
+    }
+    if (!Array.isArray(list)) {
+      return {
         key: "campus_activities", state: "structure_unverified", endpoint: options.campusPath,
         reason: "hdList_missing", keys: Object.keys(payload).sort(),
       };
-    } else if (list.some(row => !isObject(row))) {
-      campus = {
+    }
+    if (list.some(row => !isObject(row))) {
+      return {
         key: "campus_activities", state: "fields_unverified", endpoint: options.campusPath,
         reason: "row_not_object",
       };
-    } else {
-      const expected = options.campusFields;
-      const missing = expected.filter(field => !list.some(row => has(row, field)));
-      const rows = list.map(row => {
-        const out = {};
-        for (const field of expected) out[field] = has(row, field) ? row[field] : null;
-        const extra = Object.keys(row).filter(field => !expected.includes(field)).sort();
-        if (extra.length) out.extra_fields = extra;
-        return out;
-      });
-      campus = {
-        key: "campus_activities", state: "ok", endpoint: options.campusPath,
-        code: payload.code, success: payload.success,
-        empty: rows.length === 0, rows,
-        missing_fields: missing, fields_source: "measured",
-        extend_keys: isObject(extend) ? Object.keys(extend).sort() : [],
-      };
     }
-  }
+    const expected = options.campusFields;
+    const missing = expected.filter(field => !list.some(row => has(row, field)));
+    const rows = list.map(row => {
+      const out = {};
+      for (const field of expected) out[field] = has(row, field) ? row[field] : null;
+      const extra = Object.keys(row).filter(field => !expected.includes(field)).sort();
+      if (extra.length) out.extra_fields = extra;
+      return out;
+    });
+    return {
+      key: "campus_activities", state: "ok", endpoint: options.campusPath,
+      code: payload.code, success: payload.success,
+      empty: rows.length === 0, rows,
+      missing_fields: missing, fields_source: "measured",
+      extend_keys: isObject(extend) ? Object.keys(extend).sort() : [],
+    };
+  };
 
-  // 3) 三个子页面：先取页面自己的模板与默认值，再按同一地址发列表查询。
-  const lists = [];
-  for (const target of options.targets) {
+  const collectTarget = async target => {
     const menu = menus.find(entry => isObject(entry) && typeof entry.urlN === "string"
       && entry.urlN.includes(target.match) && typeof entry.id === "string");
     if (!menu) {
-      lists.push({ key: target.key, state: "menu_unverified", reason: "menu_not_found" });
-      continue;
+      return { key: target.key, state: "menu_unverified", reason: "menu_not_found" };
     }
     let token = null;
     try { token = btoa(menu.id); } catch { token = null; }
     if (!token || atob(token) !== menu.id) {
-      lists.push({ key: target.key, state: "token_unverified", reason: "roundtrip" });
-      continue;
+      return { key: target.key, state: "token_unverified", reason: "roundtrip" };
     }
     const pageReply = await read(target.page + "?.me=" + encodeURIComponent(token), {
       method: "GET", headers,
     });
     if (pageReply.state !== "replied") {
-      lists.push({ key: target.key, state: "page_unverified", reason: pageReply.state });
-      continue;
+      return { key: target.key, state: "page_unverified", reason: pageReply.state };
     }
     if (pageReply.status === 401) {
-      lists.push({ key: target.key, state: "login_required", reason: "http_401" });
-      continue;
+      return { key: target.key, state: "login_required", reason: "http_401" };
     }
     if (typeof pageReply.status !== "number" || pageReply.status < 200 || pageReply.status >= 300) {
-      lists.push({ key: target.key, state: "page_unverified", status: pageReply.status });
-      continue;
+      return { key: target.key, state: "page_unverified", status: pageReply.status };
     }
     const html = pageReply.text;
     // 页面自己的参数默认值：字符串字面量，以及「输入框为空」的变量（空串）。
@@ -235,8 +229,7 @@ async function activitiesCollect(options) {
     }
     const template = /(?:url|_url)\s*[:=]\s*('[^']*ajaxList[^']*'(?:\s*\+\s*[^,;\n]+)*)/.exec(html);
     if (!template) {
-      lists.push({ key: target.key, state: "page_config_unverified", reason: "list_url_not_found" });
-      continue;
+      return { key: target.key, state: "page_config_unverified", reason: "list_url_not_found" };
     }
     let resolved = "";
     let unresolved = null;
@@ -248,11 +241,10 @@ async function activitiesCollect(options) {
       break;
     }
     if (unresolved !== null) {
-      lists.push({
+      return {
         key: target.key, state: "page_config_unverified",
         reason: "unresolved_expression", expression: unresolved.slice(0, 80),
-      });
-      continue;
+      };
     }
     // 模板里的地址是相对应用根目录写的：只取它的查询串，路径一律用白名单里的接口，
     // 免得相对地址解析到别的目录上去。
@@ -260,8 +252,7 @@ async function activitiesCollect(options) {
     const templatePath = (split < 0 ? resolved : resolved.slice(0, split)).replace(/^\.\//, "");
     const templateQuery = split < 0 ? "" : resolved.slice(split + 1);
     if (templatePath !== target.list && !target.list.endsWith("/" + templatePath)) {
-      lists.push({ key: target.key, state: "endpoint_not_allowed", endpoint: templatePath.slice(0, 120) });
-      continue;
+      return { key: target.key, state: "endpoint_not_allowed", endpoint: templatePath.slice(0, 120) };
     }
     let listUrl = null;
     try {
@@ -269,15 +260,13 @@ async function activitiesCollect(options) {
       listUrl.search = templateQuery;
     } catch { listUrl = null; }
     if (!listUrl) {
-      lists.push({ key: target.key, state: "page_config_unverified", reason: "url_not_parsable" });
-      continue;
+      return { key: target.key, state: "page_config_unverified", reason: "url_not_parsable" };
     }
     listUrl.searchParams.set("page", "1");
     listUrl.searchParams.set("limit", String(options.limit));
     listUrl.searchParams.set(".me", token);
     if (!options.allowed.includes(listUrl.pathname)) {
-      lists.push({ key: target.key, state: "endpoint_not_allowed", endpoint: listUrl.pathname });
-      continue;
+      return { key: target.key, state: "endpoint_not_allowed", endpoint: listUrl.pathname };
     }
     const filters = {};
     for (const [key, value] of listUrl.searchParams.entries()) {
@@ -289,11 +278,10 @@ async function activitiesCollect(options) {
 
     const listReply = asJson(await read(listUrl.pathname + listUrl.search, { method: "GET", headers }));
     if (listReply.state !== "json") {
-      lists.push({
+      return {
         key: target.key, state: listReply.state, endpoint: target.list,
         status: listReply.status ?? null, reason: listReply.reason ?? null, query_keys: queryKeys,
-      });
-      continue;
+      };
     }
     const payload = listReply.payload;
     const rows = payload.data;
@@ -302,33 +290,29 @@ async function activitiesCollect(options) {
     const pageSize = numberOf(payload.pageSize);
     const totalPages = numberOf(payload.totalPages);
     if (!codeOk(payload.code) || payload.success !== true) {
-      lists.push({
+      return {
         key: target.key, state: "request_rejected", endpoint: target.list,
         code: payload.code ?? null, success: payload.success ?? null, query_keys: queryKeys,
-      });
-      continue;
+      };
     }
     if (!Array.isArray(rows) || count === null || pageIndex === null || pageSize === null
       || totalPages === null) {
-      lists.push({
+      return {
         key: target.key, state: "structure_unverified", endpoint: target.list, reason: "envelope",
         keys: Object.keys(payload).sort(), query_keys: queryKeys,
-      });
-      continue;
+      };
     }
     if (rows.length === 0 && count !== 0) {
-      lists.push({
+      return {
         key: target.key, state: "structure_unverified", endpoint: target.list,
         reason: "empty_without_zero_count", count, query_keys: queryKeys,
-      });
-      continue;
+      };
     }
     if (rows.some(row => !isObject(row))) {
-      lists.push({
+      return {
         key: target.key, state: "fields_unverified", endpoint: target.list,
         reason: "row_not_object", query_keys: queryKeys,
-      });
-      continue;
+      };
     }
     const pageFields = [...new Set([...html.matchAll(/field\s*:\s*['"]([A-Za-z0-9_]+)['"]/g)]
       .map(match => match[1]))].sort();
@@ -359,8 +343,13 @@ async function activitiesCollect(options) {
       group.rows = rows;
       group.fields_source = "page_declared_unverified";
     }
-    lists.push(group);
-  }
+    return group;
+  };
+
+  const [campus, lists] = await Promise.all([
+    collectCampus(),
+    Promise.all(options.targets.map(collectTarget)),
+  ]);
 
   return {
     state: "ok",

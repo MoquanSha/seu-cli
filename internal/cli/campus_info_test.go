@@ -475,8 +475,9 @@ func TestCampusSchema(t *testing.T) {
 		flag := object(parameter.(map[string]any))
 		flags[flag["name"].(string)] = flag
 	}
-	if len(flags) != 1 || flags["year"]["type"] != "string" ||
-		flags["year"]["default"] != "" || flags["year"]["required"] != false {
+	if len(flags) != 2 || flags["year"]["type"] != "string" ||
+		flags["year"]["default"] != "" || flags["year"]["required"] != false ||
+		flags["refresh"]["type"] != "boolean" || flags["refresh"]["default"] != false {
 		t.Fatalf("unexpected calendar flags: %v", flags)
 	}
 	code, output, stderr := invoke("campus")

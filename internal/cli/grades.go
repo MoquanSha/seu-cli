@@ -7,6 +7,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,9 +17,10 @@ import (
 var readGradesScript string
 
 const (
-	gradesService = "研究生成绩"
-	gradesScope   = "self_account_grade_tables"
-	gradesEntry   = "https://ehall.seu.edu.cn/gsapp/sys/wdcjappseu/*default/index.do"
+	gradesService  = "研究生成绩"
+	gradesScope    = "self_account_grade_tables"
+	gradesEntry    = "https://ehall.seu.edu.cn/gsapp/sys/wdcjappseu/*default/index.do"
+	gradesCacheTTL = 6 * time.Hour
 )
 
 // 四组成绩表的输出顺序；表头是实测的固定列，顺序不可变。
@@ -107,7 +109,9 @@ func addGrades(root *cobra.Command, commands *registry) {
 	session.bind(cmd, "研究生成绩")
 	level := bindAcademicLevel(cmd)
 	var term string
+	var refresh bool
 	cmd.Flags().StringVar(&term, "term", "", "按学期筛选本科成绩，例如 2025-2026-3（1=暑期短学期，2=秋，3=春）")
+	cmd.Flags().BoolVar(&refresh, "refresh", false, "跳过本地缓存并强制重新获取最新数据")
 	previousPreRun := cmd.PreRunE
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if previousPreRun != nil {
@@ -122,6 +126,15 @@ func addGrades(root *cobra.Command, commands *registry) {
 		if lvl == "auto" {
 			if cached := readCachedStudentLevel(); cached != "" {
 				lvl = cached
+			}
+		}
+		initialLvl := lvl
+		gradesCacheKey := func(resolvedLvl string) string {
+			return "grades|" + resolvedLvl + "|" + strings.TrimSpace(term)
+		}
+		if !refresh && !cmd.Flags().Changed("space") {
+			if cached, ok := readResponseCache(gradesCacheKey(lvl), gradesCacheTTL, false); ok {
+				return result{body: cached}, nil
 			}
 		}
 		input := session.input(cmd)
@@ -162,6 +175,7 @@ func addGrades(root *cobra.Command, commands *registry) {
 				return result{body: object{"state": "grades_unverified"}, code: 1}, nil
 			}
 			writeCachedStudentLevel("undergrad")
+			writeLevelAwareResponseCache(gradesCacheKey, initialLvl, "undergrad", report)
 			if newSpace {
 				finishLookup(cmd.Context(), reply)
 			}
@@ -196,6 +210,7 @@ func addGrades(root *cobra.Command, commands *registry) {
 		if raw, present := reply["space"]; present {
 			report["space"] = raw
 		}
+		writeLevelAwareResponseCache(gradesCacheKey, initialLvl, "grad", report)
 		return result{body: report}, nil
 	})
 }

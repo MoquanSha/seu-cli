@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ var sportsVerifiedStates = []string{"ok"}
 // 页面「已预约」页签自己的分页大小；实测只验证过这个值。
 const sportsDefaultLimit = 10
 const sportsMaxLimit = 100
+const sportsResourcesCacheTTL = 24 * time.Hour
 
 type sportsAppointment struct {
 	ID                 string   `json:"id"`
@@ -333,7 +335,7 @@ func addSports(root *cobra.Command, commands *registry) {
 		Args:  cobra.NoArgs,
 	}
 	var resource, date, campusFilter, keywordFilter string
-	var listResources, includeTest bool
+	var listResources, includeTest, refresh bool
 	var limit, offset int
 	cmd.Flags().BoolVar(&listResources, "resources", false, "列出本账号可预约的场馆资源")
 	cmd.Flags().StringVar(&campusFilter, "campus", "", "按校区筛选场馆（九龙湖|四牌楼|丁家桥，仅与 --resources 同用）")
@@ -343,6 +345,7 @@ func addSports(root *cobra.Command, commands *registry) {
 	cmd.Flags().StringVar(&date, "date", "", "查询日期 YYYY-MM-DD，默认今天（Asia/Shanghai），仅与 --resource 同用")
 	cmd.Flags().Var(decimalInt{&limit}, "limit", "我的预约每页条数，实测只验证过 10")
 	cmd.Flags().Var(decimalInt{&offset}, "offset", "我的预约分页偏移，从 0 开始")
+	cmd.Flags().BoolVar(&refresh, "refresh", false, "跳过本地缓存并强制重新获取最新数据")
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
 		if listResources && strings.TrimSpace(resource) != "" {
 			return errors.New("--resources 与 --resource 不能同时给出。")
@@ -382,6 +385,12 @@ func addSports(root *cobra.Command, commands *registry) {
 			scope, wire, wantedResource = sportsScopeSlots, sportsWireSlots, strings.TrimSpace(resource)
 		case listResources:
 			scope, wire = sportsScopeResources, sportsWireResources
+		}
+		resourcesCacheKey := "sports-resources|" + strings.TrimSpace(campusFilter) + "|" + strings.TrimSpace(keywordFilter) + "|" + strconv.FormatBool(includeTest)
+		if scope == sportsScopeResources && !refresh && !cmd.Flags().Changed("space") {
+			if cached, ok := readResponseCache(resourcesCacheKey, sportsResourcesCacheTTL, false); ok {
+				return result{body: cached}, nil
+			}
 		}
 		wantedDate := strings.TrimSpace(date)
 		if wantedDate == "" {
@@ -451,6 +460,9 @@ func addSports(root *cobra.Command, commands *registry) {
 		}
 		if raw, present := reply["space"]; present {
 			report["space"] = raw
+		}
+		if scope == sportsScopeResources {
+			writeResponseCache(resourcesCacheKey, report, false)
 		}
 		return result{body: report}, nil
 	})

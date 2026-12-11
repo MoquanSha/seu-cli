@@ -69,7 +69,7 @@ func TestGradesSchema(t *testing.T) {
 		flag := object(parameter.(map[string]any))
 		flags[flag["name"].(string)] = flag
 	}
-	if len(flags) != 4 || flags["space"]["default"] != nil || flags["resume"]["type"] != "boolean" || flags["level"]["default"] != "auto" || flags["term"]["default"] != "" {
+	if len(flags) != 5 || flags["space"]["default"] != nil || flags["resume"]["type"] != "boolean" || flags["refresh"]["type"] != "boolean" || flags["level"]["default"] != "auto" || flags["term"]["default"] != "" {
 		t.Fatal(flags)
 	}
 }

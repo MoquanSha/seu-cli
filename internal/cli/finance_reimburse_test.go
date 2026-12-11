@@ -146,7 +146,7 @@ let input = { command: "reimbursements", history: false, "function": "", year: "
 let atLoginReply = false;
 async function atLogin() { return atLoginReply; }
 const opened = [];
-async function open(_page, url) { opened.push(url); if (globalThis.onOpen) globalThis.onOpen(url); return false; }
+async function open(_page, url) { opened.push(url); if (globalThis.onOpen) globalThis.onOpen(url); return atLoginReply; }
 let lookupReply = null;
 async function lookupTask() { return lookupReply; }
 const authHosts = ["auth.seu.edu.cn", "newids.seu.edu.cn", "ids.seu.edu.cn"];
