@@ -30,22 +30,23 @@
 
 ## 基于 xiaoan17/seu-cli 的增强 Fork 说明
 
-本仓库（`MoquanSha/seu-cli`）是基于开源项目 **[`xiaoan17/seu-cli`](https://github.com/xiaoan17/seu-cli)（`v0.12.0`，原作者：[宁梦未来](https://www.nmscholar.fun/)）** 二次开发的本科生跨平台增强分支，完整保留上游 Git 历史、原项目致谢以及全部原版只读 JS 核心业务脚本。
+本仓库（`MoquanSha/seu-cli`）是基于开源项目 **[`xiaoan17/seu-cli`](https://github.com/xiaoan17/seu-cli)（已同步至上游 `v0.13.0`，原作者：[宁梦未来](https://www.nmscholar.fun/)）** 二次开发的本科生跨平台增强分支，完整保留上游 Git 历史、原项目致谢以及全部原版只读 JS 核心业务脚本。
 
 ### 原版 `xiaoan17/seu-cli` 提供的核心基座
 
 - **Go CLI 主框架与安全边界**：统一退出码（`0`/`1`/`2`）、任务空间状态机、只读优先与隐私/票据硬守卫设计。
-- **`ego-browser` 统一认证会话复用**：支持登录态持久化、安全拦截与遇到验证码交回人工。
-- **20 项原版校园服务**：研究生教务、校园卡余额与消费、校园网、报修、财务与科研经费、图书馆、体育场馆/空教室/二课只读查询、全校公开通知聚合。
+- **`ego-browser` 统一认证会话复用**：支持登录态持久化、无桌面 Linux 引导、安全拦截与遇到验证码交回人工。
+- **20 项原版校园服务**：研究生教务、校园卡余额与消费、校园网认证与账单管理、报修、财务与科研经费、图书馆、体育场馆/空教室/二课只读查询、全校公开通知聚合。
 - **macOS `seu-campus` 辅助程序与全平台打包架构**。
 
-### 本 Fork 在原版 `v0.12.0` 之上新增与增强的内容
+### 本 Fork 在上游基座之上新增与增强的内容
 
 1. **本科生教务打通**：本科 eHall 课表/成绩/考试适配（自动识别本/研）、东南大学三学期制（`YYYY-YYYY-[123]`）、本地纯 Go 加权均分与挂科汇总、课表本地缓存与 `--day` 按天筛选，以及 `seu-cli academic pe`、`seu-cli academic suzhi-lectures`、`seu-cli academic aid`。
 2. **体育馆真实预约/取消与防误触护栏**：新增独立隔离的 `booking.js` 与 `dndxyyg.seu.edu.cn` GraphQL 真实预约/取消链路（`seu-cli sports book` / `seu-cli sports cancel`），强制先 `--check-live` 预演获取 `confirm_token`、显式 `--confirm` 才提交、遇验证码交回人工，并支持场馆校区/关键词筛选与脏数据过滤。
 3. **原生浏览器 CDP 与跨平台凭据**：支持直接复用本机 Chrome/Edge（无需强依赖 Ego Lite）、支持 macOS 钥匙串 / Windows 凭据管理器 / Linux `secret-tool` 凭据库与 `seu-cli auth setup` 向导，并补齐 Windows UIA 版数智东南消息/日程读取。
 4. **MCP Server 接入 AI Agent**：新增 `seu-cli mcp` 标准输入输出服务，默认 9 个域分组工具（约 4.9 KB，省约 87% 上下文；`--flat` 保留全量平铺），方便接入 Claude / Cursor / Codex。
-5. **终端可读性与性能体验**：全局双模输出 `--format auto|human|json|compact`（终端中英文双宽对齐表格、无 UTF-8 截断乱码，管道默认纯 JSON）、纯 Go 直连校历 `seu-cli campus calendar`（~0.18s）、`seu-cli today` 一站式今日简报（离线 ~5ms）、`seu-cli campus guide` / `seu-cli campus dorm` / `seu-cli recharge guide`、`seu-cli config` 本地偏好，以及 `seu-cli balance card` 回退修复、`seu-cli classrooms` 校外 VPN 421 诊断和 `seu-cli activities` PII 脱敏。
+5. **终端可读性与校园简报**：全局双模输出 `--format auto|human|json|compact`（终端中英文双宽对齐表格、无 UTF-8 截断乱码，管道默认纯 JSON）、纯 Go 直连校历 `seu-cli campus calendar`（~0.18s）、`seu-cli today` 一站式今日简报（离线 ~5ms）、`seu-cli campus guide` / `seu-cli campus dorm` / `seu-cli recharge guide`、`seu-cli config` 本地偏好，以及 `seu-cli balance card` 回退修复、`seu-cli classrooms` 校外 VPN 421 诊断和 `seu-cli activities` PII 脱敏。
+6. **缓存与浏览器并发性能提速**：新增本地多级 TTL 读穿透缓存（`~/.seu-cli/cache`，支持 `--refresh` 强制实时重拉）、多业务串行网络瀑布流并行化、CDP 双重求值修复，以及后台闲置 Chrome 守护进程 15 分钟自动回收（idle reaper）。
 
 ---
 
