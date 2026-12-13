@@ -144,13 +144,24 @@ func browserExecutable() (string, error) {
 	}
 	candidates := []string{}
 	if home, err := currentHomeDir(); err == nil {
-		candidates = append(candidates, filepath.Join(home, ".local", "bin", name))
+		candidates = append(candidates,
+			filepath.Join(home, ".local", "bin", name),
+			// Ego Lite 用这个目录指向当前版本（Windows 上是目录联接，macOS 上是符号链接），
+			// ego-browser 就在里面：PATH 里没带上它时也能找到。
+			filepath.Join(home, ".local", "share", "ego", "active_version_dir", name),
+		)
 	}
 	if runtime.GOOS == "windows" {
 		if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
 			candidates = append(candidates,
 				filepath.Join(localAppData, "Programs", "ego-browser", name),
 				filepath.Join(localAppData, "ego-browser", name),
+			)
+		}
+		// Ego Lite 的 Windows 安装目录（Application\Current 指向当前版本号目录）。
+		if programFiles := strings.TrimSpace(os.Getenv("ProgramFiles")); programFiles != "" {
+			candidates = append(candidates,
+				filepath.Join(programFiles, "Citro Labs", "ego lite", "Application", "Current", name),
 			)
 		}
 	}
@@ -211,6 +222,9 @@ func callEgoBrowser(ctx context.Context, script string, input object, timeout ti
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "nodejs")
+	// 超时要连同 ego-browser 派生的子进程一起结束，否则会留下残余的浏览器进程。
+	tree := newProcessTree(cmd)
+	cmd.Cancel = func() error { return tree.kill(cmd) }
 	cmd.WaitDelay = 2 * time.Second
 	credential, _ := ctx.Value(privateCredentialContextKey{}).(privateCredential)
 	privateInput, err := json.Marshal(credential)
@@ -221,7 +235,13 @@ func callEgoBrowser(ctx context.Context, script string, input object, timeout ti
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	runErr := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		tree.release()
+		return nil, err
+	}
+	tree.assign(cmd)
+	runErr := cmd.Wait()
+	tree.release()
 	if ctx.Err() != nil {
 		return timeoutReply(timeout, stdout.Bytes(), stderr.Bytes()), nil
 	}

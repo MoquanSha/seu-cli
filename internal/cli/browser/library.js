@@ -115,6 +115,8 @@ async function libraryClickLabel(page, label, expectedPath, clickLabel, timeout 
     if (count) break;
     await librarySleep();
   }
+  // 一个都没等到是「入口没出现」（页面没加载出来、站点不给访问），和「有好几个」不是一回事。
+  if (count === 0) return { state: "loans_entry_missing", label, count };
   if (count !== 1) return { state: "loans_entry_ambiguous", label, count };
   await page.click(libraryExactText(label), { label: clickLabel });
   const routeDeadline = Date.now() + timeout;

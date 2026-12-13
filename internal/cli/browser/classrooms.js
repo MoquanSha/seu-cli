@@ -50,7 +50,18 @@ async function classroomsCall({ origin, routePrefix, basePath, path, body }) {
   let text = "";
   try { text = await response.text(); } catch { return { state: "request_failed", status }; }
   let parsed = null;
-  try { parsed = JSON.parse(text); } catch { return { state: "response_unverified", status }; }
+  try { parsed = JSON.parse(text); } catch {
+    // 站点整体不给访问时回的是一张 HTML 提示页（实测校外网络是 HTTP 421「升级维护中」），
+    // 这不是接口结构变了：单独报出来，带上状态码和页面标题。
+    if (typeof status === "number" && (status < 200 || status >= 300)) {
+      const title = (text.match(/<title[^>]*>([^<]{0,200})<\/title>/i)?.[1] ?? "")
+        .replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+      const blocked = { state: "service_unavailable", status };
+      if (title) blocked.title = title;
+      return blocked;
+    }
+    return { state: "response_unverified", status };
+  }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     return { state: "response_unverified", status };
   }

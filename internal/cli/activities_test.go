@@ -742,3 +742,38 @@ func TestActivitiesCommandRejectsUnverifiedReplies(t *testing.T) {
 		})
 	}
 }
+
+// 新空间第一次进站时 ctx 会先回空菜单：隔一会儿重读，最多三次；有菜单或不是 ok 就立刻停。
+func TestActivitiesRetriesAnEmptyMenu(t *testing.T) {
+	reply := activitiesScript(t, `
+input.menu_pause = 1;
+const replay = sequence => {
+  let calls = 0;
+  return { calls: () => calls, page: { async evaluate() { const next = sequence[Math.min(calls, sequence.length - 1)]; calls += 1; if (next === "throw") throw new Error("x"); return next; } } };
+};
+const empty = { state: "ok", ctx: { code: 0, success: true, menu_count: 0 }, lists: [] };
+const full = { state: "ok", ctx: { code: 0, success: true, menu_count: 47 }, lists: [] };
+const out = {};
+for (const [name, sequence] of Object.entries({
+  settles: [empty, full], alwaysEmpty: [empty], immediate: [full],
+  failure: [{ state: "ctx_unverified" }], crash: ["throw"],
+})) {
+  const run = replay(sequence);
+  const got = await activitiesCollectSettled(run.page, {});
+  out[name] = { calls: run.calls(), state: got?.state ?? null, menus: got?.ctx?.menu_count ?? null };
+}
+console.log(JSON.stringify(out));`)
+	want := map[string][3]any{
+		"settles":     {float64(2), "ok", float64(47)},
+		"alwaysEmpty": {float64(3), "ok", float64(0)},
+		"immediate":   {float64(1), "ok", float64(47)},
+		"failure":     {float64(1), "ctx_unverified", nil},
+		"crash":       {float64(1), nil, nil},
+	}
+	for name, expected := range want {
+		got := reply[name].(map[string]any)
+		if got["calls"] != expected[0] || got["state"] != expected[1] || got["menus"] != expected[2] {
+			t.Fatalf("%s: %v", name, got)
+		}
+	}
+}

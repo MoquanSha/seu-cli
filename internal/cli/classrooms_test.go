@@ -42,6 +42,7 @@ const fetch = async (path, init) => {
   bodies.push({ path, body: JSON.parse(init.body) });
   const reply = replies[path];
   if (!reply) throw new Error("unexpected path " + path);
+  if (typeof reply.raw === "string") return { status: reply.status, text: async () => reply.raw };
   return { status: 200, text: async () => JSON.stringify(reply) };
 };
 const envelope = data => ({ code: 200, data, info: "success", success: true });
@@ -534,5 +535,32 @@ func TestClassroomsUsage(t *testing.T) {
 	}
 	if _, err := os.Stat(calls); !os.IsNotExist(err) {
 		t.Fatalf("browser was called for a usage error: %v", err)
+	}
+}
+
+// 站点整体不给访问时回的是 HTML 提示页（校外实测 HTTP 421）：报 service_unavailable 并带状态码和标题，
+// 不再和「接口结构变了」的 response_unverified 混在一起。2xx 却不是 JSON 仍是 response_unverified。
+func TestClassroomsScriptTellsBlockedSiteFromBrokenReply(t *testing.T) {
+	reply := classroomsScript(t, `
+const ask = () => readClassrooms(page, { campus: null, building: null, date: "2026-12-08", seats: null });
+replies["/its/crb/back/api/building/booking/tree"] = { status: 421, raw: "<html><head><title> 升级\n维护中 </title></head><body>x</body></html>" };
+const blocked = await ask();
+replies["/its/crb/back/api/building/booking/tree"] = { status: 502, raw: "Bad Gateway" };
+const untitled = await ask();
+replies["/its/crb/back/api/building/booking/tree"] = { status: 200, raw: "<html><title>首页</title></html>" };
+const broken = await ask();
+console.log(JSON.stringify({ blocked, untitled, broken }));`)
+	part := func(key string) object { return object(reply[key].(map[string]any)) }
+	if blocked := part("blocked"); blocked["state"] != "service_unavailable" || blocked["status"] != float64(421) ||
+		blocked["title"] != "升级 维护中" {
+		t.Fatal(blocked)
+	}
+	if untitled := part("untitled"); untitled["state"] != "service_unavailable" || untitled["status"] != float64(502) {
+		t.Fatal(untitled)
+	} else if _, present := untitled["title"]; present {
+		t.Fatal(untitled)
+	}
+	if broken := part("broken"); broken["state"] != "response_unverified" || broken["status"] != float64(200) {
+		t.Fatal(broken)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -185,5 +186,31 @@ func TestBrowserExecutableHonorsOverride(t *testing.T) {
 	t.Setenv("SEU_CLI_BROWSER", filepath.Join(dir, "missing"))
 	if _, err := browserExecutable(); err == nil {
 		t.Fatal("missing SEU_CLI_BROWSER override must fail instead of falling back")
+	}
+}
+
+// Ego Lite 用 ~/.local/share/ego/active_version_dir 指向当前版本（Windows 上是目录联接）。
+// PATH 里没带上它时，探测也要能找到里面的 ego-browser。
+func TestBrowserExecutableFindsEgoActiveVersionDir(t *testing.T) {
+	home := t.TempDir()
+	active := filepath.Join(home, ".local", "share", "ego", "active_version_dir")
+	if err := os.MkdirAll(active, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "ego-browser"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	want := filepath.Join(active, name)
+	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SEU_CLI_BROWSER", "")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", t.TempDir())
+	got, err := browserExecutable()
+	if err != nil || got != want {
+		t.Fatalf("browserExecutable() = (%q, %v), want (%q, nil)", got, err, want)
 	}
 }

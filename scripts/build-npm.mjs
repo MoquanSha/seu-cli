@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const version = pkg.version;
+const noticeFile = join(root, "internal", "networkportal", "LICENSE");
+const noticeName = "THIRD_PARTY_NOTICES.txt";
 
 const TARGETS = [
   { key: "darwin-arm64", os: "darwin", cpu: "arm64", goos: "darwin", goarch: "arm64", swift: "arm64", ext: "" },
@@ -66,7 +68,7 @@ function writePlatformPackageJson(dir, target) {
     description: `Platform binary for ${pkg.name} (${target.key})`,
     os: [target.os],
     cpu: [target.cpu],
-    files: ["bin/"],
+    files: ["bin/", noticeName],
     preferUnplugged: true,
     publishConfig: { access: "public" },
     repository: pkg.repository,
@@ -127,6 +129,7 @@ try {
     }
 
     writePlatformPackageJson(pkgDir, target);
+    copyFileSync(noticeFile, join(pkgDir, noticeName));
   }
 
   rmSync(destination, { recursive: true, force: true });
@@ -141,6 +144,8 @@ try {
     mkdirSync(npmDistDir, { recursive: true });
 
     const checksumLines = [];
+    copyFileSync(noticeFile, join(releaseDir, noticeName));
+    checksumLines.push(`${sha256File(join(releaseDir, noticeName))}  ${noticeName}`);
     for (const target of TARGETS) {
       const srcBin = join(destination, target.key, "bin", `seu-cli${target.ext}`);
       const releaseName = `seu-cli-${target.goos}-${target.goarch}${target.ext}`;

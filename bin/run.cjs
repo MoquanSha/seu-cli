@@ -58,7 +58,7 @@ function resolveBinary(name, options = {}) {
   }
 
   return {
-    error: `未找到适用于 ${key} 的 ${name} 二进制（缺少平台包 ${pkgName}）。请确认安装时未启用 --no-optional，或从 GitHub Releases 下载独立单文件。`,
+    error: `未找到适用于 ${key} 的 ${name} 二进制（缺少平台包 ${pkgName}）。请确认安装时未启用 --no-optional；若用的是国内镜像源，平台子包可能尚未同步，请改用官方源重装：npm install -g @anbc_17/seu-cli --registry=https://registry.npmjs.org；也可以从 GitHub Releases 下载独立单文件。`,
   };
 }
 

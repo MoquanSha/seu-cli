@@ -53,13 +53,19 @@
 
 ### npm 全局安装（macOS / Linux / Windows）
 
-需要 **Node.js 18+**，支持 **macOS / Linux / Windows（arm64 与 x64）**。安装主包时会通过 `optionalDependencies` 自动按平台拉取对应原生二进制（约 4 MB）；macOS 额外附带 `seu-campus` 实时工作台辅助程序。
+需要 **Node.js 18+**，支持 **macOS / Linux / Windows（arm64 与 x64）**。安装主包时会通过 `optionalDependencies` 自动按平台拉取对应原生二进制（约 11 MB）；macOS 额外附带 `seu-campus` 实时工作台辅助程序。
 
 ```bash
 npm install -g @anbc_17/seu-cli
 ```
 
 > 上方 `npm install -g @anbc_17/seu-cli` 安装的是原作者发布的上游正式版；如需体验本 Fork 的增强功能，可从本仓库源码构建（`go build -o ~/.local/bin/seu-cli ./cmd/seu-cli`）。离线安装、无 Node.js 独立单文件与 SHA-256 校验见 [GitHub Releases](https://github.com/xiaoan17/seu-cli/releases)；若曾装过旧包名 `seu-cli`，先执行 `npm uninstall -g seu-cli`。
+
+> **国内镜像用户注意**：平台二进制子包需要镜像站单独同步，尚未同步时 `optionalDependencies` 会被 npm 静默跳过——安装显示成功，运行才报「未找到适用于当前平台的 seu-cli 二进制」。遇到这种情况请指定官方源安装：
+>
+> ```bash
+> npm install -g @anbc_17/seu-cli --registry=https://registry.npmjs.org
+> ```
 
 ```bash
 seu-cli doctor                               # 检查本机依赖与校园登录态
@@ -85,6 +91,8 @@ install -Dm755 dist/seu-cli-linux-amd64 "$HOME/.local/bin/seu-cli"
 ```
 
 Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`notices` 和 `repair draft` 均可在无桌面环境运行，无需 Node.js、Swift 或浏览器。`login --auto` 支持 macOS 钥匙串、Windows 凭据管理器与 Linux `secret-tool`（可用 `seu-cli auth setup` 配置）；网页类查询支持 `ego-browser` 与本地 Chrome/Edge CDP 自动发现（`SEU_CLI_BROWSER_BACKEND=auto|ego|chrome`）；数智东南桌面消息/日程支持 macOS 与 Windows UIA。
+
+Linux 无桌面环境安装 Chromium、`ego-browser` 兼容 host、SSH 登录转发和校园认证步骤见 [Linux 网页业务指南](docs/linux-browser.md)。
 
 ## 核心能力板块
 
@@ -119,9 +127,9 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 仓库内置可直接挂载的 Agent Skill（[`skill/seu-cli/SKILL.md`](skill/seu-cli/SKILL.md)），也可以把下面这段直接发给 Claude Code / Codex 等带终端权限的 Agent（把最后一行换成你的需求）：
 
 ```text
-请在我的 Mac 上安装并使用 seu-cli（https://github.com/xiaoan17/seu-cli）。
+请在我的电脑上安装并使用 seu-cli（https://github.com/xiaoan17/seu-cli）。
 
-1. 确认在 macOS 且 Node.js >= 18，未安装时运行 npm install -g @anbc_17/seu-cli。
+1. 确认系统是 macOS / Linux / Windows 且 Node.js >= 18，未安装时运行 npm install -g @anbc_17/seu-cli。
 2. 先运行 seu-cli doctor 和 seu-cli list，调用具体命令前用 seu-cli schema <命令> 确认参数与影响。
 3. 若业务命令返回 login_required，停下让我完成校园登录，随后带 --space <space> --resume 继续。
 4. 仅依据命令返回的 JSON 汇报结论或具体阻塞状态；充值与报修仅预填，提交交由我本人完成。
@@ -136,7 +144,7 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 - **只读优先，绝不越权**：所有查询不点提交、不改筛选；充值（`recharge open`）与报修（`repair prepare`）仅做到预填，最终扣款与提交强制交回本人。
 - **隐私与票据硬守卫**：自动剥离借用人、手机号、邮箱、事由等无关字段；认证票据与支付跳转链一旦泄漏进回执，Go 侧直接判 `*_unverified` 拦截。
 - **绝不把报错当「无数据」**：仅服务端明确声明为空才返回空；遇到页面变动、分页异常或停在 VPN 网关（`vpn_gateway` / `campus_only`）均输出可定位诊断码。
-- **凭据零明文**：可选通过 macOS 钥匙串自动续期，遇验证码立即停下交回本人，口令永不进入 stdout 或日志。
+- **凭据按用途保护**：统一认证自动登录只使用 macOS 钥匙串。校园网后台重连凭据仅在用户明确选择保存后持久化，Linux/macOS 使用仅当前用户可读写的文件，Windows 使用当前用户 DPAPI；口令不会进入 stdout 或日志。
 
 ---
 

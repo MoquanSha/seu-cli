@@ -360,7 +360,32 @@ async function querySports(page, args) {
     }
     reply = await page.evaluate(sportsCall, args);
   }
+  // 第一次进这个站点时，页面已经回到业务路径，但登录回调还没把会话写进 localStorage：
+  // 实测新空间的第一次查询报 store_missing，紧接着再跑一次就正常。等它写好再问一次，等不到才照原样报。
+  if (reply?.state === "session_unverified" && reply.reason === "store_missing") {
+    try {
+      await page.waitForFunction(sportsStoreReady, args, { timeout: 12000 });
+    } catch {
+      return reply;
+    }
+    reply = await page.evaluate(sportsCall, args);
+  }
   return reply;
+}
+
+// 会话有没有写进 localStorage。判定与 sportsCall 一致；函数体自包含，只回真假，不带出任何值。
+function sportsStoreReady({ storePrefix }) {
+  try {
+    return Object.keys(localStorage).some(key => {
+      if (!key.startsWith(storePrefix)) return false;
+      const parsed = JSON.parse(localStorage.getItem(key));
+      return Boolean(parsed && typeof parsed.access_token === "string" && parsed.access_token.trim() !== ""
+        && parsed.profile && typeof parsed.profile === "object" && typeof parsed.profile.account === "string"
+        && parsed.profile.account.trim() !== "");
+    });
+  } catch {
+    return false;
+  }
 }
 
 async function sportsResourcesCall(page) {

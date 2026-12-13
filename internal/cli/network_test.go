@@ -734,17 +734,33 @@ func TestNetworkFailureStates(t *testing.T) {
 func TestNetworkSchema(t *testing.T) {
 	group := readResult(t, 0, "schema", "network")
 	paths := []string{}
+	reports := []string{}
 	for _, entry := range group["commands"].([]any) {
 		spec := object(entry.(map[string]any))
 		path := spec["command"].([]any)
-		if len(path) != 2 || path[0] != "network" ||
-			spec["authentication"] != "browser_session" || spec["effect"] != "read" {
+		if len(path) < 2 || path[0] != "network" {
 			t.Fatalf("unexpected schema entry: %v", spec)
 		}
-		paths = append(paths, path[1].(string))
+		if len(path) == 2 && (path[1] == "summary" || path[1] == "bills" || path[1] == "topups") {
+			if spec["authentication"] != "browser_session" || spec["effect"] != "read" {
+				t.Fatalf("unexpected report schema: %v", spec)
+			}
+			reports = append(reports, path[1].(string))
+		} else {
+			name := path[1].(string)
+			if len(path) > 2 {
+				name += " " + strings.Join(anyStrings(path[2:]), " ")
+			}
+			paths = append(paths, name)
+		}
 	}
-	if !slices.Equal(paths, []string{"summary", "bills", "topups"}) {
-		t.Fatalf("unexpected reports: %v", paths)
+	if !slices.Equal(reports, []string{"summary", "bills", "topups"}) {
+		t.Fatalf("unexpected reports: %v", reports)
+	}
+	for _, expected := range []string{"login", "logout", "status", "doctor", "service start", "service stop", "service status", "config auto-login"} {
+		if !slices.Contains(paths, expected) {
+			t.Errorf("missing network schema command %q in %v", expected, paths)
+		}
 	}
 	summary := readResult(t, 0, "schema", "network", "summary")
 	command := summary["command"].([]any)
@@ -752,6 +768,14 @@ func TestNetworkSchema(t *testing.T) {
 		len(command) != 2 || command[0] != "network" || command[1] != "summary" {
 		t.Fatal(summary)
 	}
+}
+
+func anyStrings(values []any) []string {
+	result := make([]string, len(values))
+	for i, value := range values {
+		result[i] = value.(string)
+	}
+	return result
 }
 
 func TestNetworkEnglishTablePaginationAndEmptyMarker(t *testing.T) {

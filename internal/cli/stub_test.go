@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -17,12 +18,14 @@ import (
 )
 
 type stubSpec struct {
-	Kind        string     `json:"kind"` // "browser", "campus", "security", "exit"
-	RecordFile  string     `json:"record_file,omitempty"`
-	Append      bool       `json:"append,omitempty"`
-	ProgressEnv string     `json:"progress_env,omitempty"`
-	Rules       []stubRule `json:"rules,omitempty"`
-	Default     stubRule   `json:"default"`
+	Kind        string `json:"kind"` // "browser", "campus", "security", "exit"
+	RecordFile  string `json:"record_file,omitempty"`
+	Append      bool   `json:"append,omitempty"`
+	ProgressEnv string `json:"progress_env,omitempty"`
+	// 非空时假 ego-browser 启动后派生一个长期存活的子进程，并把子进程 PID 写进该文件。
+	ChildPidFile string     `json:"child_pid_file,omitempty"`
+	Rules        []stubRule `json:"rules,omitempty"`
+	Default      stubRule   `json:"default"`
 }
 
 type stubRule struct {
@@ -39,12 +42,25 @@ type stubRule struct {
 }
 
 func TestMain(m *testing.M) {
+	if pidFile := os.Getenv(stubChildEnv); pidFile != "" {
+		os.Exit(runStubChild(pidFile))
+	}
 	if specPath := stubSpecPath(); specPath != "" {
 		os.Exit(runStub(specPath))
 	}
 	code := m.Run()
 	closeJSWorkers()
 	os.Exit(code)
+}
+
+// stubChildEnv 让同一个测试二进制扮演假 ego-browser 的子进程：
+// 记下自己的 PID 后一直存活，用来验证超时会把整棵进程树结束掉。
+const stubChildEnv = "SEU_CLI_TEST_STUB_CHILD"
+
+func runStubChild(pidFile string) int {
+	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
+	time.Sleep(time.Minute)
+	return 0
 }
 
 func stubSpecPath() string {
@@ -103,6 +119,21 @@ func runBrowserStub(spec stubSpec) int {
 		if progress := os.Getenv(spec.ProgressEnv); progress != "" {
 			_, _ = fmt.Fprintf(os.Stdout, "SEU_CLI_PROGRESS %s\n", progress)
 		}
+	}
+	if spec.ChildPidFile != "" {
+		self, err := os.Executable()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 97
+		}
+		child := exec.Command(self)
+		child.Env = append(os.Environ(), stubChildEnv+"="+spec.ChildPidFile)
+		if err := child.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 97
+		}
+		// 子进程由调用方负责结束；这里不 Wait，让它继续持有继承来的 stdout 管道。
+		go func() { _ = child.Wait() }()
 	}
 	rawBody, _ := io.ReadAll(os.Stdin)
 	body := string(rawBody)

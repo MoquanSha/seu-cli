@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,5 +58,43 @@ func TestBrowserTimeoutReportsJSON(t *testing.T) {
 				t.Fatalf("cleanup ran = %v, want %v", finished == nil, test.wantFinish)
 			}
 		})
+	}
+}
+
+// 超时不能只结束 ego-browser 主进程：它派生的子进程（真实场景里是 Chromium）必须一起结束，
+// 否则每次超时都会在用户机器上留下残余的浏览器进程。
+func TestBrowserTimeoutKillsChildProcesses(t *testing.T) {
+	bin := t.TempDir()
+	pidFile := filepath.Join(bin, "child.pid")
+	installStub(t, bin, "ego-browser", stubSpec{
+		Kind:         "browser",
+		ChildPidFile: pidFile,
+		Default:      stubRule{SleepMs: 5000},
+	})
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	reply, err := callBrowser(context.Background(), "console.log('never')", object{"space": nil}, time.Second)
+	if err != nil {
+		t.Fatalf("timeout must not surface as an error: %v", err)
+	}
+	if reply.state() != "browser_timeout" {
+		t.Fatalf("want browser_timeout, got %v", reply)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("the stub must have started a child process: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatalf("child pid file %q is not a pid: %v", raw, err)
+	}
+	// 进程被结束后要等系统回收，短暂轮询而不是立刻断言。
+	deadline := time.Now().Add(5 * time.Second)
+	for processAlive(pid) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if processAlive(pid) {
+		killProcess(pid)
+		t.Fatalf("child process %d survived the timeout", pid)
 	}
 }

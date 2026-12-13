@@ -15,8 +15,9 @@ for arch in amd64 arm64; do
         -o "$stage/seu-cli-linux-$arch" ./cmd/seu-cli
 done
 
+cp internal/networkportal/LICENSE "$stage/THIRD_PARTY_NOTICES.txt"
 (
     cd "$stage"
-    sha256sum seu-cli-linux-amd64 seu-cli-linux-arm64 > SHA256SUMS
+    sha256sum seu-cli-linux-amd64 seu-cli-linux-arm64 THIRD_PARTY_NOTICES.txt > SHA256SUMS
 )
-mv "$stage/seu-cli-linux-amd64" "$stage/seu-cli-linux-arm64" "$stage/SHA256SUMS" dist/
+mv "$stage/seu-cli-linux-amd64" "$stage/seu-cli-linux-arm64" "$stage/THIRD_PARTY_NOTICES.txt" "$stage/SHA256SUMS" dist/

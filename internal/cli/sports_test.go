@@ -646,3 +646,37 @@ func TestSportsUsage(t *testing.T) {
 		t.Fatalf("browser was called for a usage error: %v", err)
 	}
 }
+
+// 新空间第一次进站：页面已在业务路径，但会话还没写进 localStorage。等它写好再问一次；
+// 一直等不到才照原样报 store_missing。
+func TestSportsScriptWaitsForTheSessionStore(t *testing.T) {
+	reply := sportsScript(t, `
+const saved = storage;
+replies["findAppointmentInformationAllForMobile"] = page1([appointment()]);
+const request = { scope: "appointments", resource: null, date: "2026-12-08", limit: 10, offset: 0 };
+let waits = 0;
+storage = {};
+page.waitForFunction = async (ready, arg) => {
+  waits += 1;
+  if (ready(arg)) throw new Error("store should not be ready yet");
+  storage = saved;
+  if (!ready(arg)) throw new Error("store should be ready now");
+};
+const late = await readSports(page, request);
+const lateWaits = waits;
+storage = {};
+page.waitForFunction = async () => { waits += 1; throw new Error("timeout"); };
+const never = await readSports(page, request);
+console.log(JSON.stringify({ late, lateWaits, never, waits }));
+`)
+	if late := object(reply["late"].(map[string]any)); late["state"] != "ok" || late["count"] != float64(1) {
+		t.Fatal(late)
+	}
+	never := object(reply["never"].(map[string]any))
+	if never["state"] != "session_unverified" || never["reason"] != "store_missing" {
+		t.Fatal(never)
+	}
+	if reply["lateWaits"] != float64(1) || reply["waits"] != float64(2) {
+		t.Fatal(reply["lateWaits"], reply["waits"])
+	}
+}

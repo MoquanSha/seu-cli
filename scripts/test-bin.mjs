@@ -77,6 +77,8 @@ for (const platform of ["linux", "win32"]) {
     existsSync: () => false,
   });
   assert.ok(missing.error && missing.error.includes("@anbc_17/seu-cli-linux-x64"));
+  // 缺平台包最常见的原因是国内镜像没同步子包，报错里要直接给出官方源安装命令。
+  assert.ok(missing.error.includes("--registry=https://registry.npmjs.org"), "缺平台包时必须提示改用官方源安装");
 }
 
 console.log("test-bin.mjs: all checks passed");

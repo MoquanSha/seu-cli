@@ -392,6 +392,21 @@ function activitiesFailureOf(group) {
   };
 }
 
+// 第一次进这个站点时，ctx 接口会先回一份空菜单（实测新空间第一次 menu_count 为 0，
+// 三个列表全报 menu_not_found，再跑一次就有 47 项）。菜单为空时隔一会儿重读，最多三次；
+// 一直为空就照原样报，不把「空菜单」猜成别的。
+const activitiesMenuRetries = 2;
+const activitiesMenuPause = typeof input?.menu_pause === "number" ? input.menu_pause : 1500;
+async function activitiesCollectSettled(page, options) {
+  let collected = null;
+  for (let attempt = 0; attempt <= activitiesMenuRetries; attempt += 1) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, activitiesMenuPause));
+    collected = await page.evaluate(activitiesCollect, options).catch(() => null);
+    if (collected?.state !== "ok" || collected.ctx?.menu_count !== 0) break;
+  }
+  return collected;
+}
+
 async function run() {
   const lookup = await lookupTask(activitiesSpace, "activities_space_missing");
   if (!lookup) return;
@@ -410,7 +425,7 @@ async function run() {
       });
       return;
     }
-    const collected = await picked.page.evaluate(activitiesCollect, {
+    const collected = await activitiesCollectSettled(picked.page, {
       origin: activitiesOrigin,
       ctxPath: activitiesCtxPath,
       campusPath: activitiesCampusPath,
@@ -421,7 +436,7 @@ async function run() {
       hoursFields: activitiesHoursFields,
       hoursWithheld: activitiesHoursWithheld,
       notRegisteredMarker: activitiesNotRegisteredMarker,
-    }).catch(() => null);
+    });
     if (!collected) {
       emit({
         state: "browser_error", entry: activitiesEntry,

@@ -26,10 +26,13 @@ var networkReports = []networkReport{
 
 func addNetwork(root *cobra.Command, commands *registry) {
 	group := &cobra.Command{
-		Use: "network", Short: "只读查询校园网用量、账单和充值记录",
+		Use: "network", Short: "管理校园网连接并查询用量、账单和充值记录",
 		Args: cobra.NoArgs, RunE: requireCommand,
 	}
 	root.AddCommand(group)
+	group.AddCommand(&cobra.Command{Use: "_service-run", Hidden: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return runNetworkWorker(cmd.Context()) }})
+	addNetworkGateway(group, commands)
+	addNetworkService(group, commands)
 	for _, report := range networkReports {
 		cmd := &cobra.Command{Use: report.name, Short: report.short, Args: cobra.NoArgs}
 		var session sessionFlags
